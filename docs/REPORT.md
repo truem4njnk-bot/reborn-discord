@@ -151,3 +151,20 @@ build, permission audit and secret scan pass.
 **Limitations.** Not executed on the real server. Wick's exact anti-nuke thresholds depend on the server's Wick
 configuration and could not be verified; the procedure in MIGRATION.md §5 covers both outcomes. Native Discord
 Onboarding / Server Guide entries that point to archived channels must be adjusted by hand.
+
+## 8. Hotfix 2026-12-06 — migration stopped with `Missing Permissions`
+
+**Symptom.** Production apply of the restructure stopped at `channel.update getting_started` (27 of 57 done), then — after
+a hand-made Manage Roles overwrite on that channel — at `channel.update about`.
+
+**Cause.** Discord checks every overwrite bit a non-Administrator bot sets against the bot's permissions in the parent
+category. The reused ARCHIVE category denied `@everyone` Add Reactions and Connect without giving them back to the bot
+role, so each channel moved into ARCHIVE was rejected. A Manage Roles overwrite for the bot inside a channel is Discord's
+only exception, which is why the workaround fixed exactly one channel.
+
+**Fix.** Bot role keeps Add Reactions and Connect in the archive categories; the planner replays the plan against a copy
+of the live server and blocks any operation Discord would reject (dry run), the executor re-checks before each request;
+`--archive-defaults` moves before rewriting permissions; overwrites the blueprint does not manage are preserved; the
+permission audit fails on blueprint lock-outs for the BUILD profile. Regression tests reproduce both production failures
+against a fake that enforces Discord's rule independently (`tests/integration/missingPermissions.test.ts`,
+`tests/unit/permissionCheck.test.ts`). Resume procedure: MIGRATION.md §10. Not executed on the real server.

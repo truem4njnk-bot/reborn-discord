@@ -5,6 +5,12 @@ import type { Db } from '../core/db.js';
 import type { Logger } from '../core/logger.js';
 import type { ChannelPosition, GuildApi, RawChannel, RawRole } from './api.js';
 import { mergeTags, messageBody, resolveRefs, type RefResolver } from './desired.js';
+import {
+  checkChannelChange,
+  MISSING_PERMISSIONS_HELP,
+  type BotIdentity,
+  type RawOverwrite,
+} from './permissionCheck.js';
 import type { Op, Plan } from './plan.js';
 import { sha256 } from './plan.js';
 import { mentionResolver, sortGroup } from './planner.js';
@@ -21,6 +27,8 @@ export interface ExecuteContext {
   blueprint?: Blueprint;
   /** Pause (ms) before every operation that changes Discord, to stay below third-party anti-nuke thresholds. */
   throttleMs?: number;
+  /** Tests only: send changes without the local permission check, to reproduce how Discord itself answers. */
+  skipPermissionPreflight?: boolean;
   onProgress?: (done: number, total: number, op: Op) => void;
 }
 
@@ -71,6 +79,7 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
   let roles: RawRole[] = await api.listRoles();
   let channels: RawChannel[] = await api.listChannels();
   const botRole = roles.find((r) => r.managed && r.tags?.bot_id === appId);
+  const botMember = await api.getMember(appId).catch(() => null);
   const kindOf = (op: Op): ResourceKind => op.kind as ResourceKind;
 
   const resolver: RefResolver = (kind, key) => {
@@ -95,7 +104,9 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
       applied++;
       ctx.onProgress?.(applied + skipped.length, total, op);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      let message = err instanceof Error ? err.message : String(err);
+      if (/Missing Permissions|50013/.test(message) && !message.includes(MISSING_PERMISSIONS_HELP))
+        message = `${message}. ${MISSING_PERMISSIONS_HELP}`;
       if (op.optional) {
         logger.warn({ op: op.type, key: op.key, err: message }, 'optional operation failed, continuing');
         skipped.push({ op, error: message });
@@ -125,6 +136,7 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
     const live = channels.find((c) => c.id === id) ?? (await api.listChannels()).find((c) => c.id === id);
     if (!live) throw new Error(`channel ${key} (${id}) no longer exists`);
     if ((live.parent_id ?? null) === parentId) return;
+    assertPermitted(op, { id });
     const updated = await api.patchChannel(id, { parent_id: parentId });
     channels = channels.some((c) => c.id === id)
       ? channels.map((c) => (c.id === id ? updated : c))
@@ -135,6 +147,33 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
       { parent_id: live.parent_id ?? null },
       { parent_id: parentId },
     );
+  }
+
+  /**
+   * Re-checks, against the live state at this exact moment, that Discord will accept the change (see
+   * permissionCheck.ts). Throws a precise error instead of letting Discord answer with a bare "Missing Permissions".
+   */
+  function assertPermitted(op: Op, change: { id?: string; parentId?: string | null; next?: unknown }): void {
+    if (!botMember || ctx.skipPermissionPreflight) return;
+    const bot: BotIdentity = {
+      everyoneId: guildId,
+      userId: appId,
+      roleIds: botMember.roles,
+      rolePermissions: new Map(roles.map((r) => [r.id, BigInt(r.permissions)])),
+    };
+    const current = change.id ? channels.find((c) => c.id === change.id) : undefined;
+    const parentId = change.parentId !== undefined ? change.parentId : (current?.parent_id ?? null);
+    const parent = op.kind === 'category' || !parentId ? undefined : channels.find((c) => c.id === parentId);
+    const problems = checkChannelChange(bot, {
+      current: change.id ? (current?.permission_overwrites ?? []) : null,
+      next: change.next as RawOverwrite[] | undefined,
+      parent: parent?.permission_overwrites ?? null,
+      parentName: parent?.name,
+    });
+    if (problems.length)
+      throw new Error(
+        `Missing Permissions (checked before sending, nothing was changed): ${problems.map((p) => p.message).join('; ')}`,
+      );
   }
 
   async function applyOp(op: Op): Promise<void> {
@@ -194,8 +233,19 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
         const current = channels.find((c) => c.id === op.id) ?? null;
         if (!current) throw new Error(`channel ${op.id} no longer exists`);
         const before = pick(current as unknown as Record<string, unknown>, Object.keys(body!));
-        const updated = await api.patchChannel(op.id!, body!);
-        channels = channels.map((c) => (c.id === updated.id ? updated : c));
+        const { parent_id: parentId, ...rest } = body!;
+        // Category first (its own request), then permissions: Discord checks overwrite bits against the category the
+        // channel is in, so the order matters.
+        if ('parent_id' in body! && (current.parent_id ?? null) !== (parentId ?? null)) {
+          assertPermitted(op, { id: op.id });
+          const moved = await api.patchChannel(op.id!, { parent_id: parentId });
+          channels = channels.map((c) => (c.id === moved.id ? moved : c));
+        }
+        if (Object.keys(rest).length) {
+          assertPermitted(op, { id: op.id, next: rest.permission_overwrites });
+          const updated = await api.patchChannel(op.id!, rest);
+          channels = channels.map((c) => (c.id === updated.id ? updated : c));
+        }
         journal.record(op, op.id, before, body);
         return;
       }
@@ -225,6 +275,10 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
         return;
       }
       case 'channel.create': {
+        assertPermitted(op, {
+          parentId: (body!.parent_id as string | undefined) ?? null,
+          next: body!.permission_overwrites ?? [],
+        });
         const channel = await api.createChannel(body!);
         channels.push(channel);
         store.set(op.key, op.kind === 'category' ? 'category' : 'channel', channel.id);
@@ -241,6 +295,7 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
             current?.available_tags,
           );
         const before = current ? pick(current as unknown as Record<string, unknown>, keys) : null;
+        assertPermitted(op, { id: op.id, next: patch.permission_overwrites });
         const updated = await api.patchChannel(op.id!, patch);
         channels = channels.map((c) => (c.id === updated.id ? updated : c));
         journal.record(op, op.id, before, patch);

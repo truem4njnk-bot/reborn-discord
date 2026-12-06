@@ -9,6 +9,9 @@ builds the original layout, adds Discord's two default Polish channels and categ
 visibility, panels, idempotency and a full rollback). **It has not been run against the real server.** The owner
 approves the dry run before anything changes.
 
+> **Migration stopped with "Missing Permissions"?** Go to [§10](#10-missing-permissions-during-apply-cause-fix-and-safe-resume):
+> cause, fix and the exact resume procedure. Do not grant Administrator and do not add channel overwrites by hand.
+
 ## 1. Old and new structure
 
 | Old (verified member view)                                                        | New                                                                                | How                                                                                                                                                      |
@@ -287,3 +290,124 @@ Use a second Discord account without roles (or ask a trusted member).
 10. **Native Discord settings to review by hand:** Server Settings → Onboarding / Server Guide (if you use them): remove
     references to archived channels. Community → Overview: rules and updates channels are unchanged.
 11. **Builder:** `plan --stage prelaunch` → No changes.
+
+## 10. Missing Permissions during apply: cause, fix and safe resume
+
+### What happened
+
+The first production apply (commit `3dc81cf`) stopped after 27 of 57 operations:
+
+```
+channel.update, key: getting_started, Missing Permissions
+```
+
+After Manage Channels and Manage Roles were granted to the REBORN role directly on `getting-started`, that operation
+passed and the next one failed the same way (`channel.update, key: about`). The simulation reproduces the same sequence
+(`tests/integration/missingPermissions.test.ts`): rejection at `getting_started` after the 26 earlier operations of the
+simulated 53-operation plan (the real plan had 57), then, with the same hand-made overwrite, rejection at `about`.
+
+### Root cause
+
+Discord accepts a permission overwrite change from a bot that is **not** an Administrator only if the bot itself holds
+every permission bit it allows or denies, **in the parent category** of the channel (in the guild for categories).
+Holding the permission at server level is not enough when the parent category takes it away from the bot.
+
+- The archive category (the former REBORN category, reused as `ARCHIVE`) is updated first. Its new overwrites deny
+  `@everyone` **Add Reactions** and **Connect**, but the REBORN Bot role overwrite there did not give them back. From
+  that moment the bot no longer held Add Reactions and Connect **inside ARCHIVE**.
+- Each retired channel is then moved into ARCHIVE (one request per channel, parent_id fix unchanged) and its permissions
+  are rewritten to the archive set, which also denies `@everyone` Add Reactions and Connect. Discord checks those bits
+  against ARCHIVE and answers `50013 Missing Permissions`.
+- The hand-made overwrite helped only on that one channel because Discord has one exception: an explicit **Manage
+  Roles allow for the bot inside the channel** lifts the check. The next archived channel (`about`) had no such
+  overwrite and failed the same way.
+
+Not the cause (checked): role hierarchy (no role is changed by this migration; roles above the bot are skipped and
+reported), the bulk position endpoint (positions only, no parent_id), the BUILD permission set at server level (it
+already contains Add Reactions and Connect), Wick (no punishment logged; a Wick action would remove roles, not produce
+this error on a single channel).
+
+### What the fix changes
+
+1. **Blueprint:** the REBORN Bot role keeps Add Reactions and Connect in the archive categories (ARCHIVE and LEGACY —
+   EMPTY), so it holds every bit it manages there. Nothing else changes for members or staff; archived channels stay
+   hidden and read-only.
+2. **Dry run detects it:** the planner replays the plan in execution order on a copy of the live server (category
+   updates first, then moves, then permission rewrites, each checked against the parent category it will be in) and
+   reports a blocking error per operation Discord would reject, naming the missing permissions and the category, e.g.
+   `about: Discord would reject "…" with Missing Permissions: … AddReactions, Connect, which the bot does not hold in
+category "ARCHIVE"`. `apply` refuses such a plan; nothing is sent.
+3. **Checked again before every request** against the live state at that moment. If something changed since the dry
+   run, the run stops _before_ sending (nothing changed on that channel), with the same precise message.
+4. **Discord default channels** (`--archive-defaults`): moved first, permissions set in a second request, so the same
+   rule is respected.
+5. **Foreign overwrites are kept:** overwrites for roles the blueprint does not know (for example an anti-nuke
+   quarantine role) and member overwrites are carried over unchanged instead of being wiped. The dry run lists where.
+   The bot's own member overwrites and any overwrite for the REBORN role are managed (a hand-made one is replaced).
+6. **Static audit:** `npm run audit:permissions` now fails if any category or channel would be rejected for a bot that
+   holds only the BUILD profile (no Administrator).
+
+### Safe resume (the partly applied run)
+
+Resuming is a normal dry run: the builder compares the live server with the blueprint and plans only what is still
+missing. Operations already done (renames, moves, re-keys, the `getting-started` update) are not repeated. Discord ids,
+message history, roles, invites, the database and Wick/DISBOARD/Statbot settings are untouched; nothing is created or
+deleted.
+
+1. Leave the bot stopped. Keep the existing backups and take fresh ones (commands below).
+2. Do **not** grant Administrator, do **not** disable Wick, do **not** add more channel overwrites by hand.
+3. The hand-made overwrite on `getting-started` was already replaced by the successful update. If the dry run still
+   shows `getting_started: … permission_overwrites`, the builder replaces it with the normal archive set; you do not
+   need to remove it yourself.
+4. Run the dry run. Expect:
+   - **no** "Discord would reject … Missing Permissions" errors;
+   - the first channel operation is `Update category ARCHIVE: permission_overwrites`;
+   - `about`, `roadmap` and the other remaining channels, the reorder and the panels;
+   - 0 channel creations, 0 deletions, 0 role changes in the "Anti-nuke impact (Wick)" table.
+5. Apply exactly that plan with `--throttle 4000` while watching `#wick-log`.
+6. Run the dry run again: **No changes**. Register commands, start the bot, do §9.
+
+If the dry run still reports Missing Permissions, it names the permission and the category. Typical reasons: the
+REBORN role lost a BUILD permission (re-check Server Settings → Roles → REBORN against `invite-urls`), or a hand-made
+overwrite on a category denies something to the REBORN role. Fix that and plan again.
+
+**Windows CMD with Docker Desktop:**
+
+```bat
+cd /d C:\reborn-discord
+git fetch origin
+git checkout claude/jolly-hypatia-moi3wr
+git pull
+docker compose build
+docker compose run --rm builder runs
+docker compose run --rm --entrypoint node builder --disable-warning=ExperimentalWarning dist/scripts/backupDb.js
+docker compose run --rm builder backup
+docker compose run --rm builder plan --stage prelaunch
+```
+
+Review the report in `reports\` (newest file). Then, with the hash printed by the dry run:
+
+```bat
+docker compose run --rm builder apply --stage prelaunch --throttle 4000 --confirm <hash>
+docker compose run --rm builder plan --stage prelaunch
+docker compose run --rm deploy-commands
+docker compose up -d bot
+```
+
+Once the fix is merged, use `git checkout main` and `git pull` instead of the branch name.
+
+**Rollback of the partial runs** (only if you decide to go back instead of resuming): `docker compose run --rm builder
+runs` lists every run with its id. Roll them back newest first: preview `docker compose run --rm builder rollback
+<runId>`, then the same with `--yes`, one run at a time, then follow §8 from step 4.
+
+### Restore minimal permissions afterwards
+
+1. When the final dry run shows **No changes**, reduce the REBORN role to the RUNTIME profile (INSTALL.md §11):
+   Server Settings → Roles → REBORN → Permissions, exactly the RUNTIME list printed by
+   `docker compose run --rm --entrypoint node builder --disable-warning=ExperimentalWarning dist/scripts/inviteUrls.js`.
+   This removes Manage Channels, Kick, Ban and the other build-only rights at server level.
+2. Check that no hand-made channel overwrite for REBORN remains: open `getting-started` and `about-reborn` in ARCHIVE →
+   Edit Channel → Permissions → REBORN: only the normal archive set (View, Send, threads, Embed/Attach, Read History,
+   Manage Messages/Threads, Pin, Add Reactions, Connect), **no Manage Channels / Manage Permissions**.
+3. Run `/health` in Discord: "Missing required permissions: None", "Permission profile: Least privilege".
+4. Wick stays active the whole time; if you opened a temporary window (§5 Option B), close it now.

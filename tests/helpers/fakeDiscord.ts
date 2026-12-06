@@ -30,6 +30,8 @@ export class FakeDiscord {
   /** Respond 429 to the next N requests matching a path fragment (rate-limit handling test). */
   rateLimitNext: { fragment: string; count: number } | null = null;
   failNext: { method: string; fragment: string } | null = null;
+  /** Channel changes rejected with 50013, for assertions. */
+  rejected: { method: string; channelId: string | null; reason: string }[] = [];
 
   constructor(
     readonly guildId = '900000000000000001',
@@ -102,6 +104,86 @@ export class FakeDiscord {
   raiseBotRole(): void {
     const max = Math.max(...this.roles.map((r) => r.position));
     this.botRole().position = max + 1;
+  }
+
+  // ── Discord's permission rules for non-Administrator bots (independent of the product code on purpose) ────────
+  private static readonly VIEW = 1n << 10n;
+  private static readonly MANAGE_CHANNELS = 1n << 4n;
+  private static readonly MANAGE_ROLES = 1n << 28n;
+  private static readonly ADMIN = 1n << 3n;
+  private static readonly ALL = (1n << 64n) - 1n;
+
+  /** Sets the bot's managed role to an explicit permission list (e.g. the BUILD profile without Administrator). */
+  setBotPermissions(bits: bigint): void {
+    this.botRole().permissions = bits.toString();
+  }
+
+  private botBase(): bigint {
+    const member = this.members.get(this.appId)!;
+    let p = BigInt(this.roles.find((r) => r.id === this.guildId)!.permissions);
+    for (const id of member.roles) p |= BigInt(this.roles.find((r) => r.id === id)?.permissions ?? '0');
+    return (p & FakeDiscord.ADMIN) !== 0n ? FakeDiscord.ALL : p;
+  }
+
+  /** Bot permissions in a channel with these overwrites; null = guild level. */
+  private botIn(overwrites: RawChannel['permission_overwrites'] | null): bigint {
+    let p = this.botBase();
+    if (p === FakeDiscord.ALL || !overwrites) return p;
+    const member = this.members.get(this.appId)!;
+    const ev = overwrites.find((o) => o.id === this.guildId);
+    if (ev) p = (p & ~BigInt(ev.deny)) | BigInt(ev.allow);
+    let a = 0n;
+    let d = 0n;
+    for (const o of overwrites)
+      if (o.type === 0 && member.roles.includes(o.id)) {
+        a |= BigInt(o.allow);
+        d |= BigInt(o.deny);
+      }
+    p = (p & ~d) | a;
+    const mo = overwrites.find((o) => o.type === 1 && o.id === this.appId);
+    if (mo) p = (p & ~BigInt(mo.deny)) | BigInt(mo.allow);
+    return (p & FakeDiscord.VIEW) !== 0n ? p : 0n;
+  }
+
+  /** Returns a rejection reason, or null when Discord would accept the change. */
+  private channelChangeDenied(ch: RawChannel | null, b: Record<string, unknown>): string | null {
+    if (this.botBase() === FakeDiscord.ALL) return null;
+    const member = this.members.get(this.appId)!;
+    const parentId = ('parent_id' in b ? (b.parent_id as string | null) : ch?.parent_id) ?? null;
+    const isCategory = (ch?.type ?? b.type) === 4;
+    const parent = !isCategory && parentId ? this.channels.find((c) => c.id === parentId) : undefined;
+    const own = ch
+      ? this.botIn(ch.permission_overwrites ?? [])
+      : this.botIn(parent?.permission_overwrites ?? null);
+    if (
+      (own & (FakeDiscord.VIEW | FakeDiscord.MANAGE_CHANNELS)) !==
+      (FakeDiscord.VIEW | FakeDiscord.MANAGE_CHANNELS)
+    )
+      return 'no Manage Channels';
+    if (!('permission_overwrites' in b)) return null;
+    if ((own & FakeDiscord.MANAGE_ROLES) === 0n) return 'no Manage Roles';
+    const bypass = (ch?.permission_overwrites ?? []).some(
+      (o) =>
+        (BigInt(o.allow) & FakeDiscord.MANAGE_ROLES) !== 0n &&
+        ((o.type === 0 && member.roles.includes(o.id)) || (o.type === 1 && o.id === this.appId)),
+    );
+    if (bypass) return null;
+    const before = new Map((ch?.permission_overwrites ?? []).map((o) => [`${o.type}:${o.id}`, o]));
+    const after = new Map(
+      ((b.permission_overwrites ?? []) as NonNullable<RawChannel['permission_overwrites']>).map((o) => [
+        `${o.type}:${o.id}`,
+        o,
+      ]),
+    );
+    let touched = 0n;
+    for (const k of new Set([...before.keys(), ...after.keys()])) {
+      touched |= BigInt(before.get(k)?.allow ?? '0') ^ BigInt(after.get(k)?.allow ?? '0');
+      touched |= BigInt(before.get(k)?.deny ?? '0') ^ BigInt(after.get(k)?.deny ?? '0');
+    }
+    const held = this.botIn(parent ? (parent.permission_overwrites ?? []) : null);
+    return (touched & ~held) !== 0n
+      ? `overwrite bits not held in parent: ${(touched & ~held).toString()}`
+      : null;
   }
 
   private send(res: ServerResponse, status: number, body?: unknown) {
@@ -216,6 +298,11 @@ export class FakeDiscord {
         return this.error(res, 400, 50024, 'Cannot execute action on this channel type');
       if (b.parent_id && !this.channels.find((c) => c.id === b.parent_id && c.type === 4))
         return this.error(res, 400, 50035, 'Invalid parent');
+      const deniedCreate = this.channelChangeDenied(null, b);
+      if (deniedCreate) {
+        this.rejected.push({ method, channelId: null, reason: deniedCreate });
+        return this.error(res, 403, 50013, 'Missing Permissions');
+      }
       const ch: RawChannel = {
         id: this.id(),
         type: Number(b.type ?? 0),
@@ -266,6 +353,11 @@ export class FakeDiscord {
       if (!ch) return this.error(res, 404, 10003, 'Unknown Channel');
       if (method === 'PATCH') {
         const b = body as Record<string, unknown>;
+        const denied = this.channelChangeDenied(ch, b);
+        if (denied) {
+          this.rejected.push({ method, channelId: ch.id, reason: denied });
+          return this.error(res, 403, 50013, 'Missing Permissions');
+        }
         if (b.available_tags)
           b.available_tags = (b.available_tags as { id?: string; name: string; moderated: boolean }[]).map(
             (t) => ({

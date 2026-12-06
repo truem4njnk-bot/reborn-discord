@@ -2,6 +2,7 @@ import { BLUEPRINT, validateBlueprint } from '../config/blueprint/index.js';
 import { DANGEROUS_PERMS } from '../config/blueprint/roles.js';
 import { EXTERNAL_BOTS } from '../config/externalBots.js';
 import { BUILD_PERMS, RUNTIME_ALL } from '../config/permissions.js';
+import { blueprintPermissionLockouts } from '../builder/blueprintPermissions.js';
 import { mergeOverwrites } from '../builder/desired.js';
 import { PERSONAS, visibleChannels } from '../builder/visibility.js';
 import { STAGES, STAGE_LABELS } from '../config/blueprint/types.js';
@@ -16,9 +17,15 @@ import { STAGES, STAGE_LABELS } from '../config/blueprint/types.js';
  * - runtime profile containing Administrator
  * - private or archived channels visible to non-staff members
  * - more than 13 channels visible to a verified member at Pre-Launch
+ * - a category or channel Discord would reject with "Missing Permissions" for a bot holding only BUILD permissions
  */
 const PRIVATE_CATEGORIES = new Set(['cat_team', 'cat_systems', 'cat_archive', 'cat_marketplace']);
-const problems: string[] = [...validateBlueprint(BLUEPRINT)];
+const problems: string[] = [
+  ...validateBlueprint(BLUEPRINT),
+  ...blueprintPermissionLockouts(BLUEPRINT, BUILD_PERMS).map(
+    (p) => `Missing Permissions (BUILD profile): ${p}`,
+  ),
+];
 const notes: string[] = [];
 
 for (const r of BLUEPRINT.roles) {
