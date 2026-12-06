@@ -1,0 +1,14 @@
+[Unit]
+Description=REBORN database backup
+
+[Service]
+Type=oneshot
+User=reborn
+Group=reborn
+WorkingDirectory=/opt/reborn-discord
+EnvironmentFile=/opt/reborn-discord/.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning dist/scripts/backupDb.js
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/reborn-discord/data /opt/reborn-discord/backups

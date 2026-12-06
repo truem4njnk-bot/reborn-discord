@@ -1,0 +1,45 @@
+{
+  "name": "reborn-discord",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REBORN official Discord infrastructure: Server Builder + Community Bot",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run audit:permissions && npm run audit:secrets",
+    "audit:permissions": "node --disable-warning=ExperimentalWarning dist/scripts/permissionAudit.js",
+    "audit:secrets": "node scripts/secret-scan.mjs",
+    "builder": "node --disable-warning=ExperimentalWarning dist/builder/cli.js",
+    "bot": "node --disable-warning=ExperimentalWarning dist/bot/index.js",
+    "deploy-commands": "node --disable-warning=ExperimentalWarning dist/scripts/deployCommands.js",
+    "db:backup": "node --disable-warning=ExperimentalWarning dist/scripts/backupDb.js",
+    "invite-urls": "node --disable-warning=ExperimentalWarning dist/scripts/inviteUrls.js",
+    "docs:structure": "node --disable-warning=ExperimentalWarning dist/scripts/generateStructureDoc.js && prettier --write docs/SERVER_STRUCTURE.md"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
