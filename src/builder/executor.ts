@@ -3,11 +3,11 @@ import { BLUEPRINT, blueprintForStage } from '../config/blueprint/index.js';
 import type { Blueprint } from '../config/blueprint/types.js';
 import type { Db } from '../core/db.js';
 import type { Logger } from '../core/logger.js';
-import type { GuildApi, RawChannel, RawRole } from './api.js';
-import { CHANNEL_TYPE, mergeTags, messageBody, resolveRefs, type RefResolver } from './desired.js';
+import type { ChannelPosition, GuildApi, RawChannel, RawRole } from './api.js';
+import { mergeTags, messageBody, resolveRefs, type RefResolver } from './desired.js';
 import type { Op, Plan } from './plan.js';
 import { sha256 } from './plan.js';
-import { mentionResolver } from './planner.js';
+import { mentionResolver, sortGroup } from './planner.js';
 import type { ResourceKind, ResourceStore } from './resources.js';
 
 export interface ExecuteContext {
@@ -109,6 +109,26 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
   );
   return { runId, status: 'succeeded', applied, skipped };
 
+  /**
+   * Moves one channel to another category with a single PATCH /channels/{id}. Sends parent_id only when it actually
+   * differs from the live value, and journals the previous parent so rollback can restore it.
+   */
+  async function moveChannel(op: Op, key: string, id: string, parentId: string | null): Promise<void> {
+    const live = channels.find((c) => c.id === id) ?? (await api.listChannels()).find((c) => c.id === id);
+    if (!live) throw new Error(`channel ${key} (${id}) no longer exists`);
+    if ((live.parent_id ?? null) === parentId) return;
+    const updated = await api.patchChannel(id, { parent_id: parentId });
+    channels = channels.some((c) => c.id === id)
+      ? channels.map((c) => (c.id === id ? updated : c))
+      : [...channels, updated];
+    journal.record(
+      { ...op, type: 'channel.move', key, kind: 'channel' },
+      id,
+      { parent_id: live.parent_id ?? null },
+      { parent_id: parentId },
+    );
+  }
+
   async function applyOp(op: Op): Promise<void> {
     const body = op.body ? resolveRefs(op.body, resolver) : undefined;
     if (body && JSON.stringify(body).includes('<pending:'))
@@ -200,36 +220,52 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
         journal.record(op, op.id, before, patch);
         return;
       }
+      case 'channel.move': {
+        await moveChannel(op, op.key, op.id!, (body!.parent_id as string | null) ?? null);
+        return;
+      }
       case 'channels.reorder': {
         channels = await api.listChannels();
         const meta = op.meta as { categories: string[]; channels: { key: string; category: string }[] };
-        const positions: {
-          id: string;
-          position: number;
-          parent_id?: string | null;
-          lock_permissions?: boolean;
-        }[] = [];
-        meta.categories.forEach((key, i) => {
-          const id = store.id(key);
-          if (id) positions.push({ id, position: i });
-        });
-        const perCategory = new Map<string, number>();
+
+        // 1. Category membership, one channel per request. Normally already done by channel.move ops; this covers
+        //    a run resumed after a partial failure or a channel moved by hand between plan and apply.
         for (const ch of meta.channels) {
           const id = store.id(ch.key);
           const parent = store.id(ch.category);
           if (!id || !parent) continue;
-          const actual = channels.find((c) => c.id === id);
-          const group =
-            actual && (actual.type === CHANNEL_TYPE.voice || actual.type === CHANNEL_TYPE.stage) ? 1 : 0;
-          const slot = `${parent}:${group}`;
-          const index = perCategory.get(slot) ?? 0;
-          perCategory.set(slot, index + 1);
-          positions.push({ id, position: index, parent_id: parent, lock_permissions: false });
+          await moveChannel(op, ch.key, id, parent);
         }
-        const before = positions.map((p) => {
-          const c = channels.find((x) => x.id === p.id);
-          return { id: p.id, position: c?.position ?? 0, parent_id: c?.parent_id ?? null };
-        });
+
+        // 2. Positions only. Each sort bucket (categories; text-like / voice-like channels per category) is sent only
+        //    when its live order differs from the blueprint, so a correct server produces no request at all.
+        const byId = new Map(channels.map((c) => [c.id, c]));
+        const buckets: string[][] = [
+          meta.categories.map((k) => store.id(k)).filter((id): id is string => !!id),
+        ];
+        const perSlot = new Map<string, string[]>();
+        for (const ch of meta.channels) {
+          const id = store.id(ch.key);
+          const parent = store.id(ch.category);
+          const actual = id ? byId.get(id) : undefined;
+          if (!id || !parent || !actual) continue;
+          const slot = `${parent}:${sortGroup(actual.type)}`;
+          perSlot.set(slot, [...(perSlot.get(slot) ?? []), id]);
+        }
+        buckets.push(...perSlot.values());
+
+        const positions: ChannelPosition[] = [];
+        for (const ids of buckets) {
+          const live = ids
+            .map((id) => byId.get(id))
+            .filter((c): c is RawChannel => Boolean(c))
+            .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
+            .map((c) => c.id);
+          if (live.join() === ids.join()) continue;
+          ids.forEach((id, index) => positions.push({ id, position: index }));
+        }
+        if (!positions.length) return;
+        const before = positions.map((p) => ({ id: p.id, position: byId.get(p.id)?.position ?? 0 }));
         await api.setChannelPositions(positions);
         channels = await api.listChannels();
         journal.record(op, undefined, before, positions);

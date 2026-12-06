@@ -164,7 +164,24 @@ The builder recomputes the plan; if anything changed since your review, it refus
 a configuration backup first (`backups/guild-…-pre-apply-….json`) and journals every step. Running `plan` again must
 show **No changes**: the build is idempotent.
 
-If something fails midway, the run stops. Undo it with:
+If something fails midway, the run stops. You can either **continue** or **undo** it.
+
+**Continue a partially applied build (recommended for transient errors):** every role, category, channel, AutoMod rule
+and panel created before the failure is already recorded in the database and is reused, never duplicated. Create a new
+plan from the current server state, review it (it contains only the remaining work) and approve the new hash:
+
+```bash
+docker compose run --rm builder plan --stage prelaunch
+```
+
+```bash
+docker compose run --rm builder apply --stage prelaunch --confirm <new-hash>
+```
+
+The stage is recorded only after a run succeeds, so repeating the same `--stage` is always allowed. Even if the database
+were lost, existing objects are adopted by name and panels by title.
+
+**Undo the partial run instead:**
 
 ```bash
 docker compose run --rm builder rollback <runId>

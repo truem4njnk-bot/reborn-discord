@@ -10,6 +10,7 @@ export type OpType =
   | 'roles.reorder'
   | 'channel.create'
   | 'channel.update'
+  | 'channel.move'
   | 'channels.reorder'
   | 'automod.create'
   | 'automod.update'

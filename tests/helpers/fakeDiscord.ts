@@ -20,6 +20,9 @@ export class FakeDiscord {
   guild: RawGuild;
   roles: RawRole[] = [];
   channels: RawChannel[] = [];
+  /** Every bulk PATCH /guilds/{id}/channels body received, for assertions. */
+  bulkChannelPatches: { id: string; position: number; parent_id?: string; lock_permissions?: boolean }[][] =
+    [];
   automod: RawAutoModRule[] = [];
   messages = new Map<string, RawMessage[]>();
   members = new Map<string, RawMember>();
@@ -238,7 +241,18 @@ export class FakeDiscord {
       return this.send(res, 201, ch);
     }
     if (path === `/guilds/${g}/channels` && method === 'PATCH') {
-      for (const p of body as { id: string; position: number; parent_id?: string }[]) {
+      const entries = body as {
+        id: string;
+        position: number;
+        parent_id?: string;
+        lock_permissions?: boolean;
+      }[];
+      this.bulkChannelPatches.push(entries.map((e) => ({ ...e })));
+      // Mirrors Discord: a bulk position update may carry parent_id for at most one channel, whether or not the
+      // value actually changes (observed in production: "Only one channel can have a parent_id modified at a time").
+      if (entries.filter((e) => 'parent_id' in e).length > 1)
+        return this.error(res, 400, 50035, 'Only one channel can have a parent_id modified at a time');
+      for (const p of entries) {
         const c = this.channels.find((x) => x.id === p.id);
         if (!c) return this.error(res, 404, 10003, 'Unknown Channel');
         c.position = p.position;

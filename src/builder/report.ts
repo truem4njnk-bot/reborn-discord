@@ -7,7 +7,7 @@ import { countByType, type Plan } from './plan.js';
 const GROUPS: [string, string[]][] = [
   ['Guild settings', ['guild.update', 'guild.community']],
   ['Roles', ['role.create', 'role.update', 'roles.reorder']],
-  ['Channels', ['channel.create', 'channel.update', 'channels.reorder']],
+  ['Channels', ['channel.create', 'channel.update', 'channel.move', 'channels.reorder']],
   ['AutoMod', ['automod.create', 'automod.update']],
   ['Panels & pinned messages', ['message.create', 'message.update']],
   ['Adoptions (existing objects taken under management)', ['resource.adopt']],

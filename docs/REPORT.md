@@ -70,3 +70,43 @@ rollback, stage upgrades, prune safety).
 6. Re-invite with the **runtime** URL (least privilege) and remove extra permissions from the bot role.
 
 Full procedure: [INSTALL.md](INSTALL.md).
+
+## 6. Hotfix 2026-12-06 — `channels.reorder` failed on the first real run
+
+**Symptom.** The first real apply executed 71 of 89 operations and stopped at `channels.reorder` (`channels_order`)
+with `Only one channel can have a parent_id modified at a time` (run `2026-12-06T14-42-45-343Z-a9fb8eb8`).
+
+**Root cause.** `executor.ts` sent one bulk `PATCH /guilds/{id}/channels` containing `parent_id` and
+`lock_permissions` for **every** blueprint channel, even when the category was already correct. Discord accepts
+`parent_id` for at most one entry per bulk request and counts the field as a modification whether or not the value
+changes. The in-memory test fake did not model this rule, so tests passed. The same bulk payload was also used by
+rollback of `channels.reorder`.
+
+**Fix.**
+
+- Category changes are a separate `channel.move` operation: one `PATCH /channels/{id}` per channel, sent only when the
+  live parent differs, journaled with the previous parent and reversible by rollback. `channel.update` no longer
+  carries `parent_id`.
+- `channels.reorder` sends positions only (`{ id, position }`); `RestGuildApi.setChannelPositions` strips any other
+  field as a second safeguard. Only sort buckets whose live order differs are sent; a correct server gets no request.
+  Before ordering it re-checks parents and moves strays individually (covers resumed runs and manual moves).
+- Rollback restores parents one channel at a time, then positions; old journal entries with `parent_id` are handled.
+- The test fake now rejects bulk updates with more than one `parent_id`, exactly like Discord. The previous code fails
+  this test with the production error message; the fixed code passes.
+- Plan-time Discord limit checks (`src/builder/limits.ts`): embed/message/component limits, AutoMod list and action
+  limits, channels per category and name length are reported as blocking plan errors instead of failing mid-run.
+- The CLI prints how to continue after a failed run.
+
+**Continuing the failed production build.** No rollback is needed. Run `plan --stage prelaunch`: it reuses the 71
+completed operations (no create or adopt operations for existing roles, categories or channels) and contains the
+remaining work (channel ordering, AutoMod rules, panels, etc.). Review it and `apply --confirm <new hash>`.
+
+**Other operations reviewed for similar constraints:** role bulk positions (only roles below the bot, never
+`@everyone`), Community enablement (verification level and content filter set first; rules/updates channels exist),
+announcement and stage channels (created only after Community), `safety_alerts_channel_id` (only with Community),
+AutoMod singleton trigger types, forum tag limit (20), topic length — all already guarded; the remaining limits are
+now checked at plan time.
+
+**Tests:** 10 files, 96 tests passing (new: bulk payload regression, resume after failure at `channels.reorder`,
+individual moves + rollback, partial reorder, legacy journal rollback, limit checks). Still verified only against the
+mocked Discord API, not a live server.
