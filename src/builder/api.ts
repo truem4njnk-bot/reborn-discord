@@ -42,6 +42,8 @@ export interface RawChannel {
   available_tags?: RawForumTag[];
   default_forum_layout?: number;
   default_sort_order?: number | null;
+  /** Channel flags; for forums bit 16 = REQUIRE_TAG. */
+  flags?: number;
 }
 
 export interface RawGuild {

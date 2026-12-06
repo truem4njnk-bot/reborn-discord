@@ -110,3 +110,44 @@ now checked at plan time.
 **Tests:** 10 files, 96 tests passing (new: bulk payload regression, resume after failure at `channels.reorder`,
 individual moves + rollback, partial reorder, legacy journal rollback, limit checks). Still verified only against the
 mocked Discord API, not a live server.
+
+## 7. Community structure redesign (Pre-Launch restructure)
+
+Branch: `claude/community-structure-redesign`. Migration guide: [MIGRATION.md](MIGRATION.md).
+
+**Result.** Pre-Launch: 3 channels before verification, **13 for a verified member** (14 with Bump Reminder), down
+from 27. Seven visible categories plus a hidden archive. Public channels carry one subtle emoji and the `・` separator;
+categories, private and log channels stay plain. Brand colors unchanged.
+
+**Builder features added for live migrations.**
+
+- `formerKeys`: a blueprint entry can take over the Discord object of an earlier key (`resource.rekey`): same id, history,
+  invites and bot settings; journaled and reversible.
+- `archived`: retired channels are kept only where they exist, moved to the hidden read-only ARCHIVE, never created on a
+  new server and never adopted by name; `retired` keys (old panels) are neither warned about nor pruned.
+- Forum `requireTag` (Discord REQUIRE_TAG flag) and moderated tags for structured listing types.
+- `--archive-defaults` (opt-in) moves Discord's default channels into the archive; without it they are only proposed.
+- `--throttle <ms>` pauses between changing requests (Wick anti-nuke thresholds).
+- Dry-run report: Proposals section and an "Anti-nuke impact (Wick)" table; blocking error if a reused channel has an
+  incompatible type.
+- Visibility simulator (`src/builder/visibility.ts`) used by the permission audit, the structure doc and tests.
+
+**Bot changes.** Listings go to one marketplace forum with type tags (sell/buy gated to Public Launch); `/suggest` posts
+to feedback (Suggestion tag); `/cofounder` to networking (Find a Cofounder tag); events and AMAs to announcements;
+tickets use the support channel; support panel adds Report a scam and FAQ buttons (`support:faq`); onboarding
+recommendations, `/announce` targets (with aliases for old modals), `/health` and `/help` updated. All 30 commands kept.
+Old panels in archived channels keep working.
+
+**Fixed along the way.** In the original layout ticket openers could not reply in their private ticket thread
+(`Send Messages in Threads` was denied in #support-tickets). The support channel now allows it.
+
+**Tests (mocked Discord API only, no real server):** 12 files, 109 tests passing — including a production migration
+simulation (original layout + Discord's Polish default channels → new layout: 0 creates, 0 deletes, all channel and
+role ids preserved, 13-channel visibility from the live overwrites, panels edited in place, idempotent, full rollback to
+the original layout), visibility per member group, code-reference checks (no reference to archived or unknown
+channels), panel handler compatibility for current and old panels, and Discord limit checks. Typecheck, lint, format,
+build, permission audit and secret scan pass.
+
+**Limitations.** Not executed on the real server. Wick's exact anti-nuke thresholds depend on the server's Wick
+configuration and could not be verified; the procedure in MIGRATION.md §5 covers both outcomes. Native Discord
+Onboarding / Server Guide entries that point to archived channels must be adjusted by hand.

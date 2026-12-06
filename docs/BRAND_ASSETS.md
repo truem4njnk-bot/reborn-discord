@@ -8,8 +8,10 @@ Premium minimalism, Swiss graphic design, modern Web3, professional startup. In 
   Black `#000000`, White `#FFFFFF` (Founder role). Role tints are derived from Electric Blue (`#3D85FF`, `#6EA3FF`,
   `#A8C8FF`). Interest and notification roles have no color, so the member list stays calm.
 - **Typography:** Discord's native font only. No decorative Unicode fonts (they break screen readers and search).
-- **Naming:** channels are lowercase-hyphenated (`#build-in-public`), categories are uppercase (`BUILDERS HUB`), voice
-  rooms are Title Case (`Builders Room`). No emoji in names.
+- **Naming:** public channels carry one subtle emoji and the `・` separator, then a lowercase-hyphenated name
+  (`💬・general`); voice rooms are `🔊 Title Case` (`🔊 Community Lounge`); categories are uppercase without emoji
+  (`BUILDERS & MARKETPLACE`); private, log and archived channels have no emoji (`mod-log`). One emoji per channel at
+  most, never decorative Unicode letters or separators. Enforced by `tests/unit/blueprint.test.ts`.
 - **Copy:** short, factual, English. No hype words, no countdowns, no fake urgency. Every panel says what to do next.
 - **Embeds:** one title, one short description, structured fields, `REBORN · Buy. Sell. Revive.` footer.
 

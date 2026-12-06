@@ -187,7 +187,7 @@ export function isExempt(ctx: BotContext, message: Message): boolean {
   if (parent && cfg.exemptChannels.includes(parent)) return true;
   if (message.member && cfg.exemptRoles.some((r) => message.member!.roles.cache.has(r))) return true;
   // Ticket threads: users may need to paste suspicious links as evidence.
-  if (parent && parent === channelId(ctx, 'support_tickets')) return true;
+  if (parent && parent === channelId(ctx, 'support')) return true;
   return false;
 }
 

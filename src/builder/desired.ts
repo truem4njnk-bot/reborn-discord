@@ -125,6 +125,9 @@ export function desiredCategory(spec: CategorySpec): Record<string, unknown> {
   };
 }
 
+/** Discord channel flag: forum posts must have a tag. */
+export const FORUM_REQUIRE_TAG = 16;
+
 export function desiredChannel(
   spec: ChannelSpec,
   bp: Blueprint,
@@ -151,6 +154,7 @@ export function desiredChannel(
     body.available_tags = spec.forum.tags.map((t) => ({ name: t.name, moderated: t.moderated ?? false }));
     body.default_forum_layout = spec.forum.layout ?? 1;
     body.default_sort_order = spec.forum.sort ?? 0;
+    body.flags = spec.forum.requireTag ? FORUM_REQUIRE_TAG : 0;
   }
   return body;
 }

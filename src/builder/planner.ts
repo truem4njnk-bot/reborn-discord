@@ -8,6 +8,7 @@ import {
   desiredCategory,
   desiredChannel,
   desiredRole,
+  FORUM_REQUIRE_TAG,
   messageBody,
   resolveRefs,
   type RefResolver,
@@ -24,8 +25,19 @@ export interface PlanContext {
   stage: Stage;
   mapping: Map<string, ResourceRow>;
   prune?: boolean;
+  /** Opt-in: move Discord's default channels (left from server creation) into the hidden archive category. */
+  archiveDefaults?: boolean;
   blueprint?: Blueprint;
 }
+
+/** Names Discord gives the channels of a new server (English and Polish clients). Matched case-insensitively. */
+export const DISCORD_DEFAULT_CATEGORY_NAMES = [
+  'text channels',
+  'voice channels',
+  'kanały tekstowe',
+  'kanały głosowe',
+];
+export const DISCORD_DEFAULT_CHANNEL_NAMES = ['general', 'ogólny', 'ogólne'];
 
 /** Permissions the builder needs on its own role to apply the full blueprint (Discord forbids granting what you lack). */
 export function builderRequiredPerms(bp: Blueprint) {
@@ -88,6 +100,11 @@ export function diffChannel(desired: Record<string, unknown>, actual: RawChannel
     changes.push('default_forum_layout');
   if ('default_sort_order' in desired && d.default_sort_order !== (actual.default_sort_order ?? 0))
     changes.push('default_sort_order');
+  if (
+    'flags' in desired &&
+    (Number(d.flags) & FORUM_REQUIRE_TAG) !== ((actual.flags ?? 0) & FORUM_REQUIRE_TAG)
+  )
+    changes.push('flags');
   return changes;
 }
 
@@ -319,30 +336,72 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
   // ── Categories & channels ──────────────────────────────────────────────────────────────────────────────────────
   const communityNow = guild.features.includes('COMMUNITY');
   const communityTarget = communityNow || g.community.enable;
+  /**
+   * Finds the live object for a blueprint entry: by stored id (current key, then former keys), then, unless the entry
+   * is archived, by name. Returns the key whose mapping matched so a re-key can be planned.
+   */
   const findChannel = (
-    key: string,
-    name: string,
+    spec: { key: string; name: string; formerKeys?: string[]; archived?: boolean },
     types: number[],
     parentKey?: string,
-  ): RawChannel | undefined => {
-    const mapped = mapping.get(key);
-    const byId = mapped ? channels.find((c) => c.id === mapped.discord_id) : undefined;
-    if (byId) return byId;
+  ): { actual: RawChannel; viaKey: string | null } | undefined => {
+    for (const k of [spec.key, ...(spec.formerKeys ?? [])]) {
+      const mapped = mapping.get(k);
+      const byId = mapped
+        ? channels.find((c) => c.id === mapped.discord_id && !claimedChannels.has(c.id))
+        : undefined;
+      if (byId) return { actual: byId, viaKey: k };
+    }
+    if (spec.archived) return undefined;
     const candidates = channels.filter(
-      (c) => !claimedChannels.has(c.id) && types.includes(c.type) && norm(c.name) === norm(name),
+      (c) => !claimedChannels.has(c.id) && types.includes(c.type) && norm(c.name) === norm(spec.name),
     );
     if (parentKey) {
       const parentId = channelIds.get(parentKey);
       const inParent = candidates.find((c) => (c.parent_id ?? null) === (parentId ?? null));
-      if (inParent) return inParent;
+      if (inParent) return { actual: inParent, viaKey: null };
     }
-    return candidates[0];
+    return candidates[0] ? { actual: candidates[0], viaKey: null } : undefined;
   };
 
+  /** Records the mapping for a found object: re-key from a former key, adopt by name, or nothing if already mapped. */
+  const claim = (
+    spec: { key: string; name: string },
+    kind: 'category' | 'channel',
+    found: { actual: RawChannel; viaKey: string | null },
+  ) => {
+    const { actual, viaKey } = found;
+    claimedChannels.add(actual.id);
+    channelIds.set(spec.key, actual.id);
+    if (viaKey && viaKey !== spec.key) {
+      ops.push({
+        type: 'resource.rekey',
+        key: spec.key,
+        kind,
+        id: actual.id,
+        meta: { from: viaKey },
+        summary: `Reuse ${kind} ${actual.name} for "${spec.key}" (was "${viaKey}"; same Discord id, history kept)`,
+      });
+    } else if (!viaKey) {
+      ops.push({
+        type: 'resource.adopt',
+        key: spec.key,
+        kind,
+        id: actual.id,
+        summary: `Adopt existing ${kind} ${actual.name}`,
+      });
+    }
+  };
+
+  const archivedSkipped: string[] = [];
   for (const spec of bp.categories) {
-    const actual = findChannel(spec.key, spec.name, [CHANNEL_TYPE.category]);
+    const found = findChannel(spec, [CHANNEL_TYPE.category]);
     const body = desiredCategory(spec);
-    if (!actual) {
+    if (!found) {
+      if (spec.archived) {
+        archivedSkipped.push(spec.name);
+        continue;
+      }
       if (mapping.has(spec.key))
         warnings.push(`Category "${spec.name}" was deleted outside the builder; recreating.`);
       ops.push({
@@ -354,16 +413,8 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
       });
       continue;
     }
-    claimedChannels.add(actual.id);
-    channelIds.set(spec.key, actual.id);
-    if (!mapping.has(spec.key) || mapping.get(spec.key)!.discord_id !== actual.id)
-      ops.push({
-        type: 'resource.adopt',
-        key: spec.key,
-        kind: 'category',
-        id: actual.id,
-        summary: `Adopt existing category ${actual.name}`,
-      });
+    claim(spec, 'category', found);
+    const actual = found.actual;
     const changes = diffChannel(resolveRefs(body, resolver), actual);
     if (changes.length)
       ops.push({
@@ -373,7 +424,7 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         id: actual.id,
         body,
         changes,
-        summary: `Update category ${spec.name}: ${changes.join(', ')}`,
+        summary: `${changes.includes('name') ? `Rename category ${actual.name} → ${spec.name}` : `Update category ${spec.name}`}: ${changes.join(', ')}`,
       });
   }
 
@@ -391,10 +442,15 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
       spec.kind === 'announcement' || spec.kind === 'text'
         ? [CHANNEL_TYPE.text, CHANNEL_TYPE.announcement]
         : [desiredType];
-    const actual = findChannel(spec.key, spec.name, compatible, spec.category);
+    const found = findChannel(spec, compatible, spec.category);
     const body = desiredChannel(spec, bp, communityTarget);
     const target = needsCommunity(spec.kind) && !communityNow ? deferred : ops;
-    if (!actual) {
+    const label = spec.kind === 'voice' || spec.kind === 'stage' ? spec.name : `#${spec.name}`;
+    if (!found) {
+      if (spec.archived) {
+        archivedSkipped.push(spec.name);
+        continue;
+      }
       if (mapping.has(spec.key))
         warnings.push(`Channel "${spec.name}" was deleted outside the builder; recreating.`);
       target.push({
@@ -402,20 +458,18 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         key: spec.key,
         kind: 'channel',
         body,
-        summary: `Create ${spec.kind} channel ${spec.kind === 'voice' || spec.kind === 'stage' ? spec.name : '#' + spec.name}`,
+        summary: `Create ${spec.kind} channel ${label}`,
       });
       continue;
     }
-    claimedChannels.add(actual.id);
-    channelIds.set(spec.key, actual.id);
-    if (!mapping.has(spec.key) || mapping.get(spec.key)!.discord_id !== actual.id)
-      ops.push({
-        type: 'resource.adopt',
-        key: spec.key,
-        kind: 'channel',
-        id: actual.id,
-        summary: `Adopt existing channel #${actual.name}`,
-      });
+    const actual = found.actual;
+    if (!compatible.includes(actual.type)) {
+      errors.push(
+        `${spec.key}: the existing channel ${actual.name} has a different type (${actual.type}) than the blueprint (${spec.kind}). Discord cannot convert it; keep the old key or create a new channel.`,
+      );
+      continue;
+    }
+    claim(spec, 'channel', found);
     const allChanges = diffChannel(resolveRefs(body, resolver), actual);
     // A category change is its own operation (one PATCH /channels/{id} per channel). It is never mixed into the bulk
     // position update, which Discord limits to one parent_id change per request.
@@ -427,7 +481,7 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         id: actual.id,
         body: { parent_id: body.parent_id },
         changes: ['parent_id'],
-        summary: `Move ${spec.kind === 'voice' || spec.kind === 'stage' ? spec.name : '#' + spec.name} to category ${spec.category}`,
+        summary: `Move ${label} to category ${bp.categories.find((c) => c.key === spec.category)?.name ?? spec.category}`,
       });
     const changes = allChanges.filter((c) => c !== 'parent_id');
     if (changes.length)
@@ -438,9 +492,13 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         id: actual.id,
         body,
         changes,
-        summary: `Update #${spec.name}: ${changes.join(', ')}`,
+        summary: `${changes.includes('name') ? `Rename ${actual.name} → ${spec.name}` : `Update ${label}`}: ${changes.join(', ')}`,
       });
   }
+  if (archivedSkipped.length)
+    warnings.push(
+      `Archived blueprint entries not present on this server (never created): ${archivedSkipped.join(', ')}`,
+    );
 
   // Discord limits checked before anything is sent.
   for (const cat of bp.categories) {
@@ -641,10 +699,12 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
   // ── Orphans (managed before, no longer in blueprint) ──────────────────────────────────────────────────────────
   const desiredKeys = new Set<string>([
     ...bp.roles.map((r) => r.key),
-    ...bp.categories.map((c) => c.key),
-    ...bp.channels.map((c) => c.key),
+    ...bp.categories.flatMap((c) => [c.key, ...(c.formerKeys ?? [])]),
+    ...bp.channels.flatMap((c) => [c.key, ...(c.formerKeys ?? [])]),
     ...bp.automod.map((a) => a.key),
     ...bp.messages.map((m) => m.key),
+    // Retired keys stay in the database on purpose (e.g. old panels kept in archived channels); never pruned.
+    ...(full.retired ?? []),
   ]);
   for (const [key, row] of mapping) {
     if (desiredKeys.has(key)) continue;
@@ -678,6 +738,55 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
     roles: roles.filter((r) => r.id !== guildId && !r.managed && !claimedRoles.has(r.id)).map((r) => r.name),
     channels: channels.filter((c) => !claimedChannels.has(c.id)).map((c) => c.name),
   };
+  // ── Proposal: Discord's default channels (never changed unless --archive-defaults) ────────────────────────────
+  const proposals: string[] = [];
+  const archiveSpec = bp.categories.find((c) => c.key === 'cat_archive');
+  const unmanagedChannels = channels.filter((c) => !claimedChannels.has(c.id));
+  const defaultCats = unmanagedChannels.filter(
+    (c) => c.type === CHANNEL_TYPE.category && DISCORD_DEFAULT_CATEGORY_NAMES.includes(norm(c.name)),
+  );
+  const defaultChans = unmanagedChannels.filter(
+    (c) =>
+      c.type !== CHANNEL_TYPE.category &&
+      (defaultCats.some((cat) => cat.id === c.parent_id) ||
+        DISCORD_DEFAULT_CHANNEL_NAMES.includes(norm(c.name))),
+  );
+  if (archiveSpec && (defaultCats.length || defaultChans.length)) {
+    const hidden = desiredCategory(archiveSpec).permission_overwrites;
+    for (const c of [...defaultChans, ...defaultCats]) {
+      const isCat = c.type === CHANNEL_TYPE.category;
+      const where = c.parent_id
+        ? ` in "${channels.find((x) => x.id === c.parent_id)?.name ?? c.parent_id}"`
+        : '';
+      proposals.push(
+        isCat
+          ? `Discord default category "${c.name}" (${c.id}): hide it (staff-only); delete it manually once empty.`
+          : `Discord default channel "${c.name}"${where} (${c.id}): move it to ${archiveSpec.name} (hidden, history kept); delete manually only after review.`,
+      );
+      if (!ctx.archiveDefaults) continue;
+      const body: Record<string, unknown> = isCat
+        ? { permission_overwrites: hidden }
+        : { parent_id: '{{channel:cat_archive}}', permission_overwrites: hidden };
+      const changes = diffChannel(resolveRefs({ ...body, name: c.name, type: c.type }, resolver), c);
+      if (!changes.length) continue;
+      ops.push({
+        type: 'channel.archive',
+        key: `default:${c.id}`,
+        kind: isCat ? 'category' : 'channel',
+        id: c.id,
+        body,
+        changes,
+        summary: isCat
+          ? `Hide Discord default category "${c.name}" (not deleted)`
+          : `Archive Discord default channel "${c.name}" → ${archiveSpec.name} (hidden, not deleted)`,
+      });
+    }
+    if (!ctx.archiveDefaults)
+      proposals.push(
+        'Apply these with: plan --archive-defaults, review, then apply --archive-defaults --confirm <hash>.',
+      );
+  }
+
   if (unmanaged.channels.length)
     warnings.push(
       `${unmanaged.channels.length} channel(s) not in the blueprint are left untouched. Review their permissions: ${unmanaged.channels.join(', ')}`,
@@ -691,6 +800,7 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
     warnings,
     errors,
     unmanaged,
+    proposals,
     hash: planHash(guildId, ctx.stage, ops),
     createdAt: new Date().toISOString(),
   };

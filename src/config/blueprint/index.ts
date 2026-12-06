@@ -14,6 +14,17 @@ export const BLUEPRINT: Blueprint = {
   channels: CHANNELS,
   automod: AUTOMOD_RULES,
   messages: MESSAGES,
+  // Panels of the original layout that now live inside archived channels. Their messages are kept (history), no
+  // longer managed, and never pruned. Their content moved into the welcome, choose-roles and support panels.
+  retired: [
+    'msg_about',
+    'msg_roadmap',
+    'msg_getting_started',
+    'msg_faq',
+    'msg_report',
+    'msg_marketplace',
+    'msg_events',
+  ],
   guild: {
     verificationLevel: 2,
     explicitContentFilter: 2,
@@ -48,6 +59,9 @@ export function blueprintForStage(stage: Stage, bp: Blueprint = BLUEPRINT): Blue
     messages: active(bp.messages).filter((m) => channelKeys.has(m.channel)),
   };
 }
+
+/** Lowercase-hyphenated text channel name, optionally prefixed with one emoji and the "・" separator. */
+const TEXT_CHANNEL_NAME = /^(?:\p{Extended_Pictographic}\uFE0F?・)?[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 /** Structural validation: every reference points at something that exists. Run in tests and before every plan. */
 export function validateBlueprint(bp: Blueprint = BLUEPRINT): string[] {
@@ -88,8 +102,12 @@ export function validateBlueprint(bp: Blueprint = BLUEPRINT): string[] {
     checkOverwrites(ch.key, ch.overwrites);
     if (ch.kind === 'forum' && !ch.forum) errors.push(`${ch.key}: forum channel without forum spec`);
     if (ch.forum && ch.forum.tags.length > 20) errors.push(`${ch.key}: forums allow at most 20 tags`);
-    if (!/^[a-z0-9-]+$/.test(ch.name) && ch.kind !== 'voice' && ch.kind !== 'stage')
-      errors.push(`${ch.key}: text channel names must be lowercase-hyphenated`);
+    if (!TEXT_CHANNEL_NAME.test(ch.name) && ch.kind !== 'voice' && ch.kind !== 'stage')
+      errors.push(
+        `${ch.key}: text channel names must be lowercase-hyphenated, optionally prefixed with "<emoji>・"`,
+      );
+    if (ch.archived && bp.messages.some((m) => m.channel === ch.key))
+      errors.push(`${ch.key}: archived channels cannot hold managed panels`);
     if (ch.topic && ch.topic.length > (ch.kind === 'forum' ? 4096 : 1024))
       errors.push(`${ch.key}: topic too long`);
     const cat = bp.categories.find((c) => c.key === ch.category);
@@ -98,6 +116,17 @@ export function validateBlueprint(bp: Blueprint = BLUEPRINT): string[] {
   }
   for (const m of bp.messages)
     if (!chanKeys.has(m.channel)) errors.push(`${m.key}: unknown channel ${m.channel}`);
+  const activeKeys = new Set([...catKeys, ...chanKeys]);
+  const former = new Set<string>();
+  for (const spec of [...bp.categories, ...bp.channels])
+    for (const k of spec.formerKeys ?? []) {
+      if (activeKeys.has(k)) errors.push(`${spec.key}: former key ${k} is still an active key`);
+      if (former.has(k)) errors.push(`${spec.key}: former key ${k} is claimed twice`);
+      former.add(k);
+    }
+  for (const k of bp.retired ?? [])
+    if (activeKeys.has(k) || bp.messages.some((m) => m.key === k))
+      errors.push(`retired key ${k} is still in use`);
   for (const a of bp.automod)
     for (const r of a.exemptRoles) if (!roleKeys.has(r)) errors.push(`${a.key}: unknown role ${r}`);
   for (const r of bp.roles) {

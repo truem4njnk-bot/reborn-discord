@@ -17,6 +17,8 @@ import { CID } from '../../config/customIds.js';
 import type { BotContext } from '../core/context.js';
 import { brandEmbed, logEmbed, sanitize } from '../core/embeds.js';
 import { hasLevel, isStaffMember } from '../core/guards.js';
+import { currentStage } from '../../builder/service.js';
+import { stageIndex } from '../../config/blueprint/types.js';
 import { channelId, fetchMember, hasRoleKey, optionalUrl, str } from '../core/helpers.js';
 import type { BotModule } from '../core/registry.js';
 import { replyEphemeral, UserError } from '../core/router.js';
@@ -25,10 +27,18 @@ import { createForumPost, setStatusTag } from './forumPost.js';
 
 export const LISTING_CATEGORIES = ['SaaS', 'Web3', 'Mobile', 'Community', 'Content', 'Other'] as const;
 
+/** All listing types share one marketplace forum; the (moderated) type tag tells them apart. */
+export const MARKETPLACE_CHANNEL = 'marketplace';
+
 export const LISTING_TYPES = {
-  sell: { label: 'Sell a project', channel: 'sell_project', closedTag: 'Sold' },
-  buy: { label: 'Looking to buy', channel: 'looking_to_buy', closedTag: 'Closed' },
-  revive: { label: 'Project revival', channel: 'project_revival', closedTag: 'Revived' },
+  sell: { label: 'Sell a project', typeTag: 'Selling', closedTag: 'Sold', opensAt: 'launch' },
+  buy: { label: 'Looking to buy', typeTag: 'Buying', closedTag: 'Closed', opensAt: 'launch' },
+  revive: {
+    label: 'Project revival',
+    typeTag: 'Project Revival',
+    closedTag: 'Revived',
+    opensAt: 'prelaunch',
+  },
 } as const;
 export type ListingType = keyof typeof LISTING_TYPES;
 
@@ -41,10 +51,9 @@ export function submissionBlockReason(
   type: ListingType,
   now = Date.now(),
 ): string | null {
-  if (!channelId(ctx, LISTING_TYPES[type].channel))
-    return type === 'revive'
-      ? 'Revival proposals are not set up yet.'
-      : 'Marketplace listings open at public launch. Until then, use /listing revive or #marketplace-discussion.';
+  if (!channelId(ctx, MARKETPLACE_CHANNEL)) return 'The marketplace forum is not set up yet.';
+  if (stageIndex(currentStage(ctx.db, member.guild.id)) < stageIndex(LISTING_TYPES[type].opensAt))
+    return 'Selling and buying listings open at public launch. Until then, use /listing revive or a Discussion post in the marketplace forum.';
   if (isStaffMember(member)) return null;
   const cfg = ctx.config.get(member.guild.id).marketplace;
   if (!hasRoleKey(ctx, member, 'verified')) return 'Please verify first.';
@@ -173,7 +182,8 @@ async function submit(i: ModalSubmitInteraction, type: ListingType, categoryInde
   if (url) embed.addFields({ name: 'Link', value: url });
   embed.addFields({ name: 'Important', value: COMMUNITY_DISCLAIMER });
   embed.setFooter({ text: `Community submission #${id} · Not a verified REBORN offer` });
-  const thread = await createForumPost(ctx, LISTING_TYPES[type].channel, `${title}`, { embeds: [embed] }, [
+  const thread = await createForumPost(ctx, MARKETPLACE_CHANNEL, `${title}`, { embeds: [embed] }, [
+    LISTING_TYPES[type].typeTag,
     category,
   ]);
   ctx.db.prepare('UPDATE submissions SET thread_id = ? WHERE id = ?').run(thread.id, id);

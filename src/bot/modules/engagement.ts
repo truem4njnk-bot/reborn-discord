@@ -190,12 +190,13 @@ async function submitSuggestion(i: ModalSubmitInteraction, area: string, ctx: Bo
   const id = Number(res.lastInsertRowid);
   storeSubmission(ctx, i.guildId!, i.user.id, 'suggestion', area, title, { suggestionId: id });
   const row = ctx.db.prepare('SELECT * FROM suggestions WHERE id = ?').get(id) as unknown as SuggestionRow;
+  // Suggestions live in the feedback forum (Suggestion tag); the product area is shown in the embed.
   const thread = await createForumPost(
     ctx,
-    'feature_requests',
+    'feedback',
     `#${id} ${title}`,
     { embeds: [suggestionEmbed(ctx, row)], components: [voteRow(id)] },
-    tagNames('feature_requests').includes(area) ? [area] : [],
+    ['Suggestion'],
   );
   ctx.db
     .prepare('UPDATE suggestions SET thread_id = ?, message_id = ? WHERE id = ?')
@@ -293,8 +294,8 @@ async function submitCofounder(i: ModalSubmitInteraction, role: string, ctx: Bot
       name: 'Etiquette',
       value: 'Reply in this post first. Move to DMs only by mutual consent. Never pay to "join" a team.',
     });
-  const thread = await createForumPost(ctx, 'find_cofounder', `${project} · ${role}`, { embeds: [embed] }, [
-    role,
+  const thread = await createForumPost(ctx, 'networking', `${project} · ${role}`, { embeds: [embed] }, [
+    'Find a Cofounder',
   ]);
   const id = storeSubmission(ctx, i.guildId!, i.user.id, 'cofounder', role, project, {
     bring,
@@ -312,8 +313,9 @@ async function announceEvent(
   ping: boolean,
   components: ActionRowBuilder<ButtonBuilder>[] = [],
 ): Promise<Message> {
-  const channel = await ctx.client.channels.fetch(requireChannelId(ctx, 'events'));
-  if (!channel?.isSendable()) throw new UserError('Events channel is not available.');
+  // Events are published in the announcements channel (and as native Discord scheduled events).
+  const channel = await ctx.client.channels.fetch(requireChannelId(ctx, 'announcements'));
+  if (!channel?.isSendable()) throw new UserError('Announcements channel is not available.');
   const alerts = roleId(ctx, 'event_alerts');
   return channel.send({
     content: ping && alerts ? `<@&${alerts}>` : undefined,
@@ -395,7 +397,7 @@ async function amaCommand(i: ChatInputCommandInteraction, ctx: BotContext) {
       scheduledEndTime: start + 60 * 60_000,
       privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
       entityType: GuildScheduledEventEntityType.External,
-      entityMetadata: { location: 'REBORN Discord · #events' },
+      entityMetadata: { location: 'REBORN Discord · announcements' },
     });
     const embed = brandEmbed(`AMA · ${title}`, sanitize(description)).addFields(
       { name: 'Host', value: `<@${host.id}>`, inline: true },
@@ -535,11 +537,7 @@ async function trackActivity(ctx: BotContext, message: Message) {
   const cfg = ctx.config.get(guildId).reputation;
   if (!cfg.enabled) return;
   const parent = message.channel.isThread() ? message.channel.parentId : null;
-  const excluded = new Set(
-    [...cfg.excludedChannels, channelId(ctx, 'bump'), channelId(ctx, 'off_topic')].filter(
-      Boolean,
-    ) as string[],
-  );
+  const excluded = new Set([...cfg.excludedChannels, channelId(ctx, 'bump')].filter(Boolean) as string[]);
   if (excluded.has(message.channelId) || (parent && excluded.has(parent))) return;
   const row = (ctx.db
     .prepare(
@@ -711,6 +709,8 @@ async function submitFeedback(i: ModalSubmitInteraction, ctx: BotContext) {
 }
 
 const AREA_CHOICES = ['Marketplace', 'Listings', 'Trust & Safety', 'UX', 'Integrations'];
+/** Partner types for /cofounder. Order is part of already-issued modal IDs: append only. */
+export const COFOUNDER_ROLES = ['Technical', 'Business', 'Design', 'Growth'];
 
 export const engagementModule: BotModule = {
   name: 'engagement',
@@ -829,15 +829,15 @@ export const engagementModule: BotModule = {
             .setName('looking_for')
             .setDescription('Type of partner')
             .setRequired(true)
-            .addChoices(...tagNames('find_cofounder').map((t) => ({ name: t, value: t }))),
+            .addChoices(...COFOUNDER_ROLES.map((t) => ({ name: t, value: t }))),
         )
         .toJSON(),
       async execute(i) {
         const role = i.options.getString('looking_for', true);
-        if (!tagNames('find_cofounder').includes(role)) throw new UserError('Invalid option.');
+        if (!COFOUNDER_ROLES.includes(role)) throw new UserError('Invalid option.');
         await i.showModal(
           new ModalBuilder()
-            .setCustomId(`${CID.cofounderModal}:${tagNames('find_cofounder').indexOf(role)}`)
+            .setCustomId(`${CID.cofounderModal}:${COFOUNDER_ROLES.indexOf(role)}`)
             .setTitle('Find a cofounder')
             .addComponents(
               textInput('project', 'Project name', TextInputStyle.Short, 2, 80),
@@ -989,7 +989,9 @@ export const engagementModule: BotModule = {
             .setName('grant')
             .setDescription('Grant Early Supporter')
             .addUserOption((o) => o.setName('user').setDescription('Member').setRequired(true))
-            .addBooleanOption((o) => o.setName('announce').setDescription('Thank them publicly in #general'))
+            .addBooleanOption((o) =>
+              o.setName('announce').setDescription('Thank them publicly in the general channel'),
+            )
             .addStringOption((o) =>
               o.setName('note').setDescription('Public thank-you note').setMaxLength(300),
             ),
@@ -1060,11 +1062,7 @@ export const engagementModule: BotModule = {
       prefix: CID.cofounderModal,
       level: 'member',
       handle: (i, a, ctx) =>
-        submitCofounder(
-          i as ModalSubmitInteraction,
-          tagNames('find_cofounder')[Number(a[0])] ?? 'Technical',
-          ctx,
-        ),
+        submitCofounder(i as ModalSubmitInteraction, COFOUNDER_ROLES[Number(a[0])] ?? 'Technical', ctx),
     },
     { prefix: CID.amaAsk, level: 'member', handle: (i, a) => amaAsk(i as ButtonInteraction, a) },
     {

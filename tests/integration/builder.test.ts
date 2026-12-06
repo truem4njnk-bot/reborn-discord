@@ -61,15 +61,15 @@ describe('Server Builder against a fake Discord REST API', () => {
     expect(result.error).toBeUndefined();
     expect(result.status).toBe('succeeded');
 
-    const prelaunchChannels = CHANNELS.filter((c) => c.stage === 'prelaunch');
+    const prelaunchChannels = CHANNELS.filter((c) => c.stage === 'prelaunch' && !c.archived);
     expect(fake.channels.filter((c) => c.type !== 4)).toHaveLength(prelaunchChannels.length);
     expect(fake.guild.features).toContain('COMMUNITY');
-    expect(fake.channels.find((c) => c.name === 'announcements')?.type).toBe(5);
+    expect(fake.channels.find((c) => c.name === '📢・announcements')?.type).toBe(5);
     expect(fake.roles.filter((r) => !r.managed && r.id !== fake.guildId)).toHaveLength(
       ROLES.filter((r) => !r.managed).length,
     );
     const pinned = [...fake.messages.values()].flat().filter((m) => m.pinned);
-    expect(pinned.length).toBeGreaterThanOrEqual(10);
+    expect(pinned.length).toBe(5); // welcome, rules, choose-roles, support, bump
     expect(fake.automod.length).toBe(5);
     expect(currentStage(db, fake.guildId)).toBe('prelaunch');
 
@@ -93,23 +93,29 @@ describe('Server Builder against a fake Discord REST API', () => {
     const before = fake.channels.length;
     const launch = await plan(deps, 'launch');
     const creates = launch.plan.ops.filter((o) => o.type === 'channel.create').map((o) => o.key);
-    expect(creates.sort()).toEqual(['looking_to_buy', 'sell_project', 'voice_cowork'].sort());
+    expect(creates.sort()).toEqual(['voice_cowork']);
     expect(launch.plan.ops.some((o) => o.type.endsWith('.delete'))).toBe(false);
     await apply(deps, 'launch', launch.plan.hash);
-    expect(fake.channels.length).toBe(before + 3);
+    expect(fake.channels.length).toBe(before + 1);
     expect((await plan(deps, 'launch')).plan.ops).toEqual([]);
     await expect(plan(deps, 'prelaunch')).rejects.toThrow(/downgrade/);
   });
 
   it('refuses to apply a plan that differs from the approved hash', async () => {
     const { plan: p } = await plan(deps, 'prelaunch');
-    fake.channels.push({ id: fake.id(), type: 0, name: 'general', position: 0, permission_overwrites: [] });
+    fake.channels.push({
+      id: fake.id(),
+      type: 0,
+      name: '💬・general',
+      position: 0,
+      permission_overwrites: [],
+    });
     await expect(apply(deps, 'prelaunch', p.hash)).rejects.toBeInstanceOf(PlanMismatchError);
     expect(fake.roles.filter((r) => r.name === 'Founder')).toHaveLength(0);
   });
 
   it('adopts existing objects by name instead of duplicating, and never deletes unmanaged ones', async () => {
-    const existing = { id: fake.id(), type: 0, name: 'general', position: 0, permission_overwrites: [] };
+    const existing = { id: fake.id(), type: 0, name: '💬・general', position: 0, permission_overwrites: [] };
     const legacy = { id: fake.id(), type: 0, name: 'legacy-chat', position: 1, permission_overwrites: [] };
     fake.channels.push(existing, legacy);
     fake.roles.push({
@@ -127,7 +133,7 @@ describe('Server Builder against a fake Discord REST API', () => {
     expect(p.ops.some((o) => o.type === 'resource.adopt' && o.key === 'general')).toBe(true);
     expect(p.unmanaged.channels).toContain('legacy-chat');
     await apply(deps, 'prelaunch', p.hash);
-    expect(fake.channels.filter((c) => c.name === 'general')).toHaveLength(1);
+    expect(fake.channels.filter((c) => c.name === '💬・general')).toHaveLength(1);
     expect(fake.channels.find((c) => c.id === existing.id)?.parent_id).toBeTruthy();
     expect(fake.channels.find((c) => c.id === legacy.id)).toBeDefined();
     expect(fake.roles.filter((r) => r.name === 'Moderator')).toHaveLength(1);
@@ -175,7 +181,7 @@ describe('Server Builder against a fake Discord REST API', () => {
     // Every channel sits in its blueprint category, in blueprint order.
     const store = new ResourceStore(db, fake.guildId);
     const live = (key: string) => fake.channels.find((c) => c.id === store.id(key))!;
-    const prelaunch = CHANNELS.filter((c) => c.stage === 'prelaunch');
+    const prelaunch = CHANNELS.filter((c) => c.stage === 'prelaunch' && !c.archived);
     for (const spec of prelaunch) expect(live(spec.key).parent_id).toBe(store.id(spec.category));
     for (const cat of new Set(prelaunch.map((c) => c.category))) {
       for (const voice of [false, true]) {
@@ -237,7 +243,7 @@ describe('Server Builder against a fake Discord REST API', () => {
     const original = new Map(
       keys.map((k) => [k, fake.channels.find((c) => c.id === store.id(k))!.parent_id]),
     );
-    const wrong = store.id('cat_events')!;
+    const wrong = store.id('cat_voice')!;
     for (const k of keys) fake.channels.find((c) => c.id === store.id(k))!.parent_id = wrong;
 
     const fix = await plan(deps, 'prelaunch');
@@ -281,6 +287,7 @@ describe('Server Builder against a fake Discord REST API', () => {
       (c) =>
         store.id(c.category) === a.parent_id &&
         c.stage === 'prelaunch' &&
+        !c.archived &&
         c.kind !== 'voice' &&
         c.kind !== 'stage',
     );

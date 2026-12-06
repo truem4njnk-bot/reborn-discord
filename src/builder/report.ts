@@ -10,7 +10,9 @@ const GROUPS: [string, string[]][] = [
   ['Channels', ['channel.create', 'channel.update', 'channel.move', 'channels.reorder']],
   ['AutoMod', ['automod.create', 'automod.update']],
   ['Panels & pinned messages', ['message.create', 'message.update']],
+  ['Reused objects (re-keyed, same Discord id)', ['resource.rekey']],
   ['Adoptions (existing objects taken under management)', ['resource.adopt']],
+  ['Discord default channels (archived, not deleted)', ['channel.archive']],
   ['DESTRUCTIVE (prune)', ['role.delete', 'channel.delete', 'automod.delete', 'message.delete']],
 ];
 
@@ -64,16 +66,55 @@ export function renderReport(plan: Plan, result?: ExecuteResult, extra: string[]
     if (plan.unmanaged.channels.length) lines.push(`- Channels: ${plan.unmanaged.channels.join(', ')}`);
     lines.push('');
   }
+  if (plan.proposals.length) {
+    lines.push('## Proposals (not part of this plan unless --archive-defaults was used)', '');
+    for (const p of plan.proposals) lines.push(`- ${p}`);
+    lines.push('');
+  }
+  const impact = antiNukeImpact(plan);
+  if (plan.ops.length) {
+    lines.push('## Anti-nuke impact (Wick)', '');
+    lines.push('| Action | Count |', '|---|---|');
+    for (const [k, v] of Object.entries(impact)) lines.push(`| ${k} | ${v} |`);
+    lines.push(
+      '',
+      'Wick may rate-limit or punish bursts of channel/role changes by one actor. See docs/MIGRATION.md before applying.',
+      '',
+    );
+  }
   if (extra.length) lines.push(...extra, '');
   if (!result && plan.ops.length && !plan.errors.length) {
     lines.push('## Next step', '');
     lines.push('Review every line above. If it is correct, apply exactly this plan:', '');
-    lines.push('```bash', `npm run builder -- apply --stage ${plan.stage} --confirm ${plan.hash}`, '```', '');
+    const flags = plan.ops.some((o) => o.type === 'channel.archive') ? ' --archive-defaults' : '';
+    lines.push(
+      '```bash',
+      `npm run builder -- apply --stage ${plan.stage}${flags} --confirm ${plan.hash}`,
+      '```',
+      '',
+    );
     lines.push(
       'The apply step recomputes the plan and refuses to run if anything changed since this report.',
     );
   }
   return lines.join('\n');
+}
+
+/** Counts the operations third-party anti-nuke bots typically watch, by Discord action. */
+export function antiNukeImpact(plan: Plan): Record<string, number> {
+  const n = (types: string[], kinds?: string[]) =>
+    plan.ops.filter((o) => types.includes(o.type) && (!kinds || kinds.includes(o.kind))).length;
+  return {
+    'Channel/category create': n(['channel.create']),
+    'Channel/category delete': n(['channel.delete']),
+    'Channel/category update (name, permissions, settings)': n(['channel.update', 'channel.archive']),
+    'Channel move (category change)': n(['channel.move']),
+    'Channel position update (bulk)': n(['channels.reorder']),
+    'Role create': n(['role.create']),
+    'Role delete': n(['role.delete']),
+    'Role update / reorder': n(['role.update', 'roles.reorder']),
+    'Messages posted / edited': n(['message.create', 'message.update']),
+  };
 }
 
 export function writeReport(dir: string, plan: Plan, content: string, result?: ExecuteResult): string {

@@ -12,50 +12,32 @@ describe('blueprint', () => {
   });
 
   it('contains every required category and channel', () => {
-    const cats = BLUEPRINT.categories.map((c) => c.name);
-    for (const c of [
+    const pre = blueprintForStage('prelaunch');
+    const live = pre.categories.filter((c) => !c.archived).map((c) => c.name);
+    expect(live).toEqual([
       'START HERE',
-      'REBORN',
       'COMMUNITY',
-      'BUILDERS HUB',
-      'MARKETPLACE',
+      'BUILDERS & MARKETPLACE',
       'SUPPORT',
-      'EVENTS & VOICE',
+      'VOICE',
       'TEAM — PRIVATE',
-    ])
-      expect(cats).toContain(c);
-    const names = BLUEPRINT.channels.map((c) => c.name);
-    for (const n of [
-      'welcome',
-      'rules',
-      'announcements',
-      'getting-started',
-      'choose-roles',
-      'about-reborn',
-      'roadmap',
-      'development-updates',
-      'feature-requests',
-      'feedback',
-      'general',
-      'introductions',
-      'web3-talk',
-      'off-topic',
-      'build-in-public',
-      'project-showcase',
-      'find-a-cofounder',
-      'developer-talk',
-      'sell-a-project',
-      'looking-to-buy',
-      'project-revival',
-      'marketplace-discussion',
-      'faq',
-      'support-tickets',
-      'report-a-scam',
-      'bump',
-      'wick-log',
-      'bot-status',
-    ])
-      expect(names).toContain(n);
+      'SYSTEMS — PRIVATE',
+      'ARCHIVE',
+    ]);
+    const byCategory = (key: string) =>
+      pre.channels.filter((c) => c.category === key && !c.archived && c.key !== 'bump').map((c) => c.name);
+    expect(byCategory('cat_start')).toEqual([
+      '👋・welcome',
+      '📜・rules',
+      '📢・announcements',
+      '🎭・choose-roles',
+    ]);
+    expect(byCategory('cat_community')).toEqual(['💬・general', '👤・introductions', '🌐・web3-talk']);
+    expect(byCategory('cat_builders')).toEqual(['🚀・project-showcase', '🤝・networking', '♻️・marketplace']);
+    expect(byCategory('cat_support')).toEqual(['💡・feedback', '🎫・support']);
+    expect(byCategory('cat_voice')).toEqual(['🔊 Community Lounge']);
+    for (const n of ['wick-log', 'bot-status', 'mod-log', 'ticket-log', 'automod-log', '🔔・bump'])
+      expect(pre.channels.map((c) => c.name)).toContain(n);
   });
 
   it('contains every required role', () => {
@@ -91,20 +73,29 @@ describe('blueprint', () => {
     const scale = blueprintForStage('scale');
     expect(pre.channels.length).toBeLessThan(launch.channels.length);
     expect(launch.channels.length).toBeLessThan(scale.channels.length);
-    expect(pre.channels.find((c) => c.key === 'sell_project')).toBeUndefined();
+    expect(pre.channels.find((c) => c.key === 'services_hiring')).toBeUndefined();
     for (const c of pre.channels) expect(launch.channels.map((x) => x.key)).toContain(c.key);
   });
 
   it('uses forums for structured content', () => {
-    for (const key of [
-      'feature_requests',
-      'showcase',
-      'find_cofounder',
-      'project_revival',
-      'sell_project',
-      'looking_to_buy',
-    ])
-      expect(BLUEPRINT.channels.find((c) => c.key === key)?.kind).toBe('forum');
+    for (const key of ['showcase', 'networking', 'marketplace', 'feedback']) {
+      const forum = BLUEPRINT.channels.find((c) => c.key === key);
+      expect(forum?.kind).toBe('forum');
+      expect(forum?.archived).toBeFalsy();
+    }
+    const tags = (key: string) =>
+      BLUEPRINT.channels.find((c) => c.key === key)!.forum!.tags.map((t) => t.name);
+    for (const t of ['Find a Cofounder', 'Looking for Developers', 'Collaboration', 'Build in Public'])
+      expect(tags('networking')).toContain(t);
+    for (const t of ['Selling', 'Buying', 'Project Revival', 'Discussion'])
+      expect(tags('marketplace')).toContain(t);
+    for (const t of ['Feature Request', 'Bug Report', 'Suggestion']) expect(tags('feedback')).toContain(t);
+    // Structured listing types can only be applied by REBORN Bot and staff.
+    const market = BLUEPRINT.channels.find((c) => c.key === 'marketplace')!.forum!;
+    for (const t of ['Selling', 'Buying', 'Project Revival'])
+      expect(market.tags.find((x) => x.name === t)?.moderated).toBe(true);
+    expect(market.tags.find((x) => x.name === 'Discussion')?.moderated).toBeFalsy();
+    expect(market.requireTag).toBe(true);
   });
 
   it('merges overwrites with channel-level precedence', () => {
@@ -154,7 +145,15 @@ describe('blueprint', () => {
   });
 
   it('limits emoji usage in channel names and copy (design system)', () => {
-    const emoji = /\p{Extended_Pictographic}/u;
-    for (const c of [...BLUEPRINT.categories, ...BLUEPRINT.channels]) expect(emoji.test(c.name)).toBe(false);
+    const emoji = /\p{Extended_Pictographic}/gu;
+    const fancy = /[\u{1D400}-\u{1D7FF}\u{FF01}-\u{FF5E}]/u; // mathematical alphanumerics, full-width letters
+    for (const c of BLUEPRINT.categories) expect(c.name.match(emoji)).toBeNull();
+    const privateCats = new Set(['cat_team', 'cat_systems', 'cat_archive', 'cat_marketplace']);
+    for (const c of BLUEPRINT.channels) {
+      expect(fancy.test(c.name)).toBe(false);
+      const count = c.name.match(emoji)?.length ?? 0;
+      if (privateCats.has(c.category)) expect(count).toBe(0);
+      else expect(count).toBe(1);
+    }
   });
 });

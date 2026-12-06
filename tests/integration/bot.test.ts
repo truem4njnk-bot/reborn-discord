@@ -274,9 +274,10 @@ describe('marketplace anti-scam gate', () => {
       permissions: new PermissionsBitField(perms),
     } as never;
   }
-  it('requires launch stage channels, verification, Community Member and membership age', () => {
+  it('requires the marketplace forum, launch stage for sell/buy, verification, Community Member and membership age', () => {
     const ctx = testContext();
-    ctx.resources.set('project_revival', 'channel', '1');
+    expect(submissionBlockReason(ctx, member([], 10), 'revive')).toMatch(/not set up/);
+    ctx.resources.set('marketplace', 'channel', '1');
     ctx.resources.set('verified', 'role', 'R_VER');
     ctx.resources.set('community_member', 'role', 'R_CM');
     expect(submissionBlockReason(ctx, member(['R_VER', 'R_CM'], 10), 'sell')).toMatch(/public launch/);
@@ -287,6 +288,10 @@ describe('marketplace anti-scam gate', () => {
     expect(
       submissionBlockReason(ctx, member([], 0, PermissionFlagsBits.ManageMessages), 'revive'),
     ).toBeNull();
+    // Public launch opens selling and buying in the same forum.
+    kvSet(ctx.db, `stage:${GUILD}`, 'launch');
+    expect(submissionBlockReason(ctx, member(['R_VER', 'R_CM'], 10), 'sell')).toBeNull();
+    expect(submissionBlockReason(ctx, member(['R_VER', 'R_CM'], 10), 'buy')).toBeNull();
   });
 });
 

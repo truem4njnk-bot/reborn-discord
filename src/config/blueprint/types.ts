@@ -56,16 +56,30 @@ export interface ForumSpec {
   sort?: 0 | 1;
   /** Members can only reply in posts; new posts are created through bot commands (structured submissions). */
   botOnlyPosts?: boolean;
+  /** Every new post must carry at least one tag (Discord forum flag REQUIRE_TAG). */
+  requireTag?: boolean;
 }
 
-export interface CategorySpec {
+/**
+ * Lifecycle fields shared by categories and channels for migrations of a live server.
+ * - formerKeys: earlier blueprint keys of the same Discord object. The builder re-keys the stored mapping instead of
+ *   creating a new channel, so IDs, history, invites and third-party bot settings are kept.
+ * - archived: kept only if it already exists (found through the stored mapping); never created on a new server and
+ *   never adopted by name. Used for retired channels that are hidden instead of deleted.
+ */
+export interface LifecycleSpec {
+  formerKeys?: string[];
+  archived?: boolean;
+}
+
+export interface CategorySpec extends LifecycleSpec {
   key: string;
   name: string;
   stage: Stage;
   overwrites: OverwriteSpec[];
 }
 
-export interface ChannelSpec {
+export interface ChannelSpec extends LifecycleSpec {
   key: string;
   name: string;
   kind: ChannelKind;
@@ -167,4 +181,9 @@ export interface Blueprint {
   automod: AutoModSpec[];
   messages: MessageSpec[];
   guild: GuildSettingsSpec;
+  /**
+   * Keys that were managed by earlier blueprint versions and are intentionally no longer managed (for example panels
+   * left in archived channels). The planner neither warns about them nor prunes them.
+   */
+  retired?: string[];
 }

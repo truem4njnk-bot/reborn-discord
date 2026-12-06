@@ -236,6 +236,7 @@ export class FakeDiscord {
         })),
         default_forum_layout: Number(b.default_forum_layout ?? 0),
         default_sort_order: (b.default_sort_order as number) ?? null,
+        flags: Number(b.flags ?? 0),
       };
       this.channels.push(ch);
       return this.send(res, 201, ch);
