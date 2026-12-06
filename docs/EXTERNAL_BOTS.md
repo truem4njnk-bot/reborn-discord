@@ -72,10 +72,13 @@ must not be automated.
    - **Tags (priority order):** `web3`, `crypto`, `startup`, `marketplace`, `developers`, `indie-hackers`, `founders`,
      `saas`. Use as many as the form allows, in this order.
    - **Language:** English. **Category:** Community.
-   - **Invite channel:** `#welcome` (unverified visitors see START HERE first).
+   - **Invite channel:** `#👋・welcome` (unverified visitors see START HERE first).
 3. Do not buy DISBOARD Pro; it is not needed.
 
-**How bumps work:** a member types `/bump` in `#bump`. DISBOARD's cooldown is 2 hours.
+**How bumps work:** a member types `/bump` in `#🔔・bump`. DISBOARD's cooldown is 2 hours. Since the Pre-Launch
+restructure the bump channel is visible only to members who opted in to **Bump Reminder** (plus staff and DISBOARD), so
+it does not add to the core navigation. DISBOARD's own configuration (listing, invite channel) is unaffected: the
+channel keeps its Discord id.
 
 **What REBORN Bot does (and does not do):**
 

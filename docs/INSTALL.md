@@ -9,6 +9,9 @@ first time. Every command is meant to be copied exactly.
 > 2. Nothing changes on Discord until you have read a dry-run report and approved its exact plan hash.
 > 3. The bot never needs Administrator.
 
+> **Already running the original layout?** Do not follow this guide again. Use [MIGRATION.md](MIGRATION.md) to move
+> the live server to the Pre-Launch structure without recreating anything.
+
 ---
 
 ## 1. Create the Discord application

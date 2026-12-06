@@ -203,11 +203,16 @@ async function configCommand(i: ChatInputCommandInteraction, ctx: BotContext) {
   }
 }
 
+/** Channels /announce can post to. News, development updates and events all go to announcements. */
 const ANNOUNCE_CHANNELS = {
   announcements: 'announcements',
-  dev_updates: 'development-updates',
-  events: 'events',
+  general: 'general',
 } as const;
+/** Targets of the original layout (now archived), mapped so announcement modals opened before the update still work. */
+const ANNOUNCE_ALIASES: Record<string, keyof typeof ANNOUNCE_CHANNELS> = {
+  dev_updates: 'announcements',
+  events: 'announcements',
+};
 
 async function announceCommand(i: ChatInputCommandInteraction) {
   const channel = i.options.getString('channel') ?? 'announcements';
@@ -252,7 +257,8 @@ async function announceCommand(i: ChatInputCommandInteraction) {
 }
 
 async function announceSubmit(i: ModalSubmitInteraction, args: string[], ctx: BotContext) {
-  const [channelKey, ping] = args;
+  const [rawKey, ping] = args;
+  const channelKey = rawKey ? (ANNOUNCE_ALIASES[rawKey] ?? rawKey) : undefined;
   if (!channelKey || !Object.hasOwn(ANNOUNCE_CHANNELS, channelKey)) throw new UserError('Invalid channel.');
   if (ping === 'everyone' && !hasLevel(i, 'admin'))
     throw new UserError('Only administrators can ping everyone.');
@@ -383,14 +389,9 @@ async function healthCommand(i: ChatInputCommandInteraction, ctx: BotContext) {
     : (bits & ~permBits(RUNTIME_PERMS.map((p) => p.perm))) !== 0n
       ? 'Has build-phase permissions beyond the runtime set (consider reducing)'
       : 'Least privilege';
-  const unconfigured = [
-    'mod_log',
-    'member_log',
-    'ticket_log',
-    'bot_status',
-    'support_tickets',
-    'verified',
-  ].filter((k) => !ctx.resources.id(k));
+  const unconfigured = ['mod_log', 'member_log', 'ticket_log', 'bot_status', 'support', 'verified'].filter(
+    (k) => !ctx.resources.id(k),
+  );
   await i.reply({
     flags: MessageFlags.Ephemeral,
     embeds: [
@@ -450,7 +451,7 @@ const HELP: { level: 'member' | 'moderator' | 'community' | 'admin'; lines: stri
       '`/report` private report to moderators',
       '`/suggest` propose a feature · `/feedback` private feedback',
       '`/showcase` show a project · `/cofounder` find a partner',
-      '`/listing revive|sell|buy` structured marketplace submissions',
+      '`/listing revive` now · `sell|buy` from public launch (marketplace forum)',
       '`/rep view|top` reputation · `/stats` community stats',
     ],
   },
@@ -579,9 +580,8 @@ export const adminModule: BotModule = {
             .setName('channel')
             .setDescription('Target channel')
             .addChoices(
-              { name: 'announcements', value: 'announcements' },
-              { name: 'development-updates', value: 'dev_updates' },
-              { name: 'events', value: 'events' },
+              { name: 'announcements (news, development updates, events)', value: 'announcements' },
+              { name: 'general', value: 'general' },
             ),
         )
         .addStringOption((o) =>

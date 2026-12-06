@@ -71,18 +71,38 @@ const staffCanPost: OverwriteSpec[] = [
   { target: 'role:team', allow: STAFF_POST },
 ];
 
-const readOnly: OverwriteSpec[] = [
-  { target: '@everyone', deny: READ_ONLY_DENY },
-  { target: 'role:verified', deny: READ_ONLY_DENY },
-  ...staffCanPost,
-  BOT_ACCESS,
-];
-
 /** Forums where new posts are created via bot commands (structured, validated submissions). Replies stay open. */
 const botOnlyPosts: OverwriteSpec[] = [
   { target: '@everyone', deny: ['SendMessages'] },
   { target: 'role:verified', deny: ['SendMessages'], allow: ['SendMessagesInThreads'] },
   ...staffCanPost,
+  BOT_ACCESS,
+];
+
+/**
+ * Hidden, read-only archive for channels retired by the Pre-Launch restructure. Staff can still read the history;
+ * nobody can post. Archived channels are never created on a new server (see LifecycleSpec.archived).
+ */
+const ARCHIVE_ONLY: OverwriteSpec[] = [
+  {
+    target: '@everyone',
+    deny: [
+      'ViewChannel',
+      'SendMessages',
+      'SendMessagesInThreads',
+      'CreatePublicThreads',
+      'CreatePrivateThreads',
+      'AddReactions',
+      'Connect',
+    ],
+  },
+  ...STAFF_VIEW.map((o) => ({ ...o, allow: ['ViewChannel', 'ReadMessageHistory'] as Perm[] })),
+  BOT_ACCESS,
+];
+
+/** Forums where members open posts themselves; a tag is required so one forum can replace several channels. */
+const memberPosts: OverwriteSpec[] = [
+  { target: 'role:verified', allow: ['SendMessages', 'SendMessagesInThreads'] },
   BOT_ACCESS,
 ];
 
@@ -98,29 +118,64 @@ export const CATEGORIES: CategorySpec[] = [
       BOT_ACCESS,
     ],
   },
-  { key: 'cat_reborn', name: 'REBORN', stage: 'prelaunch', overwrites: GATED },
   { key: 'cat_community', name: 'COMMUNITY', stage: 'prelaunch', overwrites: GATED },
-  { key: 'cat_builders', name: 'BUILDERS HUB', stage: 'prelaunch', overwrites: GATED },
-  { key: 'cat_marketplace', name: 'MARKETPLACE', stage: 'prelaunch', overwrites: GATED },
+  {
+    key: 'cat_builders',
+    name: 'BUILDERS & MARKETPLACE',
+    stage: 'prelaunch',
+    overwrites: GATED,
+  },
   { key: 'cat_support', name: 'SUPPORT', stage: 'prelaunch', overwrites: GATED },
-  { key: 'cat_events', name: 'EVENTS & VOICE', stage: 'prelaunch', overwrites: GATED },
+  { key: 'cat_voice', formerKeys: ['cat_events'], name: 'VOICE', stage: 'prelaunch', overwrites: GATED },
   { key: 'cat_team', name: 'TEAM — PRIVATE', stage: 'prelaunch', overwrites: STAFF_ONLY },
   { key: 'cat_systems', name: 'SYSTEMS — PRIVATE', stage: 'prelaunch', overwrites: SYSTEMS_ONLY },
+  // Reuses the former REBORN category, so no category is created or deleted during the migration.
+  {
+    key: 'cat_archive',
+    formerKeys: ['cat_reborn'],
+    name: 'ARCHIVE',
+    stage: 'prelaunch',
+    overwrites: ARCHIVE_ONLY,
+  },
+  // The former MARKETPLACE category is empty after the restructure. Hidden, never created; the owner may delete it.
+  {
+    key: 'cat_marketplace',
+    name: 'LEGACY — EMPTY',
+    stage: 'prelaunch',
+    archived: true,
+    overwrites: ARCHIVE_ONLY,
+  },
 ];
 
+const ARCHIVED_TOPIC = (previous: string) =>
+  `Archived during the Pre-Launch restructure. Read-only, staff only. Previously: ${previous}`.slice(0, 1024);
+
+/** A retired channel: same key and type as before, moved to the hidden archive, permissions fully replaced. */
+function archived(spec: Omit<ChannelSpec, 'category' | 'stage' | 'archived'>): ChannelSpec {
+  return {
+    ...spec,
+    category: 'cat_archive',
+    stage: 'prelaunch',
+    archived: true,
+    overwrites: undefined,
+    slowmode: undefined,
+    ...(spec.topic !== undefined ? { topic: ARCHIVED_TOPIC(spec.topic) } : {}),
+  };
+}
+
 export const CHANNELS: ChannelSpec[] = [
-  // START HERE — visible before verification.
+  // START HERE — welcome, rules and announcements are readable before verification.
   {
     key: 'welcome',
-    name: 'welcome',
+    name: '👋・welcome',
     kind: 'text',
     category: 'cat_start',
     stage: 'prelaunch',
-    topic: 'Welcome to REBORN. Every project deserves a second life.',
+    topic: 'Welcome to REBORN. Every project deserves a second life. About, roadmap and verification.',
   },
   {
     key: 'rules',
-    name: 'rules',
+    name: '📜・rules',
     kind: 'text',
     category: 'cat_start',
     stage: 'prelaunch',
@@ -128,122 +183,31 @@ export const CHANNELS: ChannelSpec[] = [
   },
   {
     key: 'announcements',
-    name: 'announcements',
+    name: '📢・announcements',
     kind: 'announcement',
     category: 'cat_start',
     stage: 'prelaunch',
-    topic: 'Official REBORN announcements. Follow this channel to get updates in your own server.',
-  },
-  {
-    key: 'getting_started',
-    name: 'getting-started',
-    kind: 'text',
-    category: 'cat_start',
-    stage: 'prelaunch',
-    topic: 'How this server works and where to begin.',
-    overwrites: [
-      { target: '@everyone', deny: ['ViewChannel'] },
-      { target: 'role:verified', allow: ['ViewChannel'] },
-      ...STAFF_VIEW,
-    ],
+    topic:
+      'Official REBORN news, development updates and events. Follow this channel to get updates in your server.',
   },
   {
     key: 'choose_roles',
-    name: 'choose-roles',
+    name: '🎭・choose-roles',
     kind: 'text',
     category: 'cat_start',
     stage: 'prelaunch',
-    topic: 'Pick your interests and notifications. You can change them any time.',
+    topic: 'Getting started, interests and opt-in notifications. Change them any time.',
     overwrites: [
       { target: '@everyone', deny: ['ViewChannel'] },
       { target: 'role:verified', allow: ['ViewChannel'] },
       ...STAFF_VIEW,
     ],
-  },
-
-  // REBORN
-  {
-    key: 'about',
-    name: 'about-reborn',
-    kind: 'text',
-    category: 'cat_reborn',
-    stage: 'prelaunch',
-    topic: 'What REBORN is, who it is for, and how it works.',
-    overwrites: readOnly,
-  },
-  {
-    key: 'roadmap',
-    name: 'roadmap',
-    kind: 'text',
-    category: 'cat_reborn',
-    stage: 'prelaunch',
-    topic: 'Where REBORN is heading. Updated by the team.',
-    overwrites: readOnly,
-  },
-  {
-    key: 'dev_updates',
-    name: 'development-updates',
-    kind: 'announcement',
-    category: 'cat_reborn',
-    stage: 'prelaunch',
-    topic: 'Build log from the REBORN team: shipped features, fixes and progress.',
-    overwrites: readOnly,
-  },
-  {
-    key: 'feature_requests',
-    name: 'feature-requests',
-    kind: 'forum',
-    category: 'cat_reborn',
-    stage: 'prelaunch',
-    topic:
-      'Propose features with /suggest. One idea per post. Vote with the buttons, discuss in replies. Status tags are set by the team.',
-    overwrites: botOnlyPosts,
-    forum: {
-      botOnlyPosts: true,
-      layout: 1,
-      sort: 0,
-      tags: [
-        { name: 'Marketplace' },
-        { name: 'Listings' },
-        { name: 'Trust & Safety' },
-        { name: 'UX' },
-        { name: 'Integrations' },
-        { name: 'Under Review', moderated: true },
-        { name: 'Planned', moderated: true },
-        { name: 'Shipped', moderated: true },
-        { name: 'Declined', moderated: true },
-      ],
-    },
-  },
-  {
-    key: 'feedback',
-    name: 'feedback',
-    kind: 'forum',
-    category: 'cat_reborn',
-    stage: 'prelaunch',
-    topic:
-      'Share feedback on REBORN: what works, what does not, what is missing. Prefer private feedback? Use /feedback.',
-    forum: {
-      layout: 1,
-      sort: 0,
-      tags: [{ name: 'Product' }, { name: 'Website' }, { name: 'Community' }, { name: 'Bug' }],
-    },
-  },
-  {
-    key: 'ama_sessions',
-    name: 'ama-sessions',
-    kind: 'forum',
-    category: 'cat_reborn',
-    stage: 'scale',
-    topic: 'Archive of AMA sessions. Each session has its own post with questions and answers.',
-    overwrites: botOnlyPosts,
-    forum: { botOnlyPosts: true, layout: 1, sort: 1, tags: [{ name: 'Upcoming' }, { name: 'Archived' }] },
   },
 
   // COMMUNITY
   {
     key: 'general',
-    name: 'general',
+    name: '💬・general',
     kind: 'text',
     category: 'cat_community',
     stage: 'prelaunch',
@@ -251,7 +215,7 @@ export const CHANNELS: ChannelSpec[] = [
   },
   {
     key: 'introductions',
-    name: 'introductions',
+    name: '👤・introductions',
     kind: 'text',
     category: 'cat_community',
     stage: 'prelaunch',
@@ -260,7 +224,7 @@ export const CHANNELS: ChannelSpec[] = [
   },
   {
     key: 'web3_talk',
-    name: 'web3-talk',
+    name: '🌐・web3-talk',
     kind: 'text',
     category: 'cat_community',
     stage: 'prelaunch',
@@ -268,24 +232,36 @@ export const CHANNELS: ChannelSpec[] = [
     slowmode: 5,
   },
   {
-    key: 'off_topic',
-    name: 'off-topic',
-    kind: 'text',
+    key: 'ama_sessions',
+    name: '🎤・ama-sessions',
+    kind: 'forum',
     category: 'cat_community',
-    stage: 'prelaunch',
-    topic: 'Everything else. Rules still apply.',
+    stage: 'scale',
+    topic: 'Archive of AMA sessions. Each session has its own post with questions and answers.',
+    overwrites: botOnlyPosts,
+    forum: { botOnlyPosts: true, layout: 1, sort: 1, tags: [{ name: 'Upcoming' }, { name: 'Archived' }] },
   },
   {
+    // Auxiliary promotion channel: visible only to members who opted in to Bump Reminder, staff and DISBOARD,
+    // so it never adds to the core navigation.
     key: 'bump',
-    name: 'bump',
+    name: '🔔・bump',
     kind: 'text',
     category: 'cat_community',
     stage: 'prelaunch',
     topic:
-      'Help REBORN grow: run /bump (DISBOARD) when it is available. Opt in to reminders in #choose-roles. Commands only.',
+      'Help REBORN grow: run /bump (DISBOARD) when it is available. Visible to members with Bump Reminder. Commands only.',
     overwrites: [
+      {
+        target: 'role:verified',
+        deny: ['ViewChannel', 'CreatePublicThreads', 'SendMessagesInThreads', 'AttachFiles'],
+      },
       // Members need Send Messages to open the command box; REBORN Bot removes plain chat messages here.
-      { target: 'role:verified', deny: ['CreatePublicThreads', 'SendMessagesInThreads', 'AttachFiles'] },
+      {
+        target: 'role:bump_reminder',
+        allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'UseApplicationCommands'],
+        deny: ['CreatePublicThreads', 'SendMessagesInThreads', 'AttachFiles'],
+      },
       {
         target: 'role:int_disboard',
         allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'ReadMessageHistory'],
@@ -293,23 +269,10 @@ export const CHANNELS: ChannelSpec[] = [
     ],
   },
 
-  // BUILDERS HUB
-  {
-    key: 'build_in_public',
-    name: 'build-in-public',
-    kind: 'forum',
-    category: 'cat_builders',
-    stage: 'prelaunch',
-    topic: 'One thread per project. Post progress, metrics, launches and lessons. Ask for feedback openly.',
-    forum: {
-      layout: 1,
-      sort: 0,
-      tags: [{ name: 'Progress' }, { name: 'Milestone' }, { name: 'Launch' }, { name: 'Feedback Wanted' }],
-    },
-  },
+  // BUILDERS & MARKETPLACE
   {
     key: 'showcase',
-    name: 'project-showcase',
+    name: '🚀・project-showcase',
     kind: 'forum',
     category: 'cat_builders',
     stage: 'prelaunch',
@@ -331,93 +294,58 @@ export const CHANNELS: ChannelSpec[] = [
     },
   },
   {
-    key: 'find_cofounder',
-    name: 'find-a-cofounder',
+    // Merges find-a-cofounder and build-in-public. Reuses the former find-a-cofounder forum.
+    key: 'networking',
+    formerKeys: ['find_cofounder'],
+    name: '🤝・networking',
     kind: 'forum',
     category: 'cat_builders',
     stage: 'prelaunch',
-    topic:
-      'Find partners with /cofounder. State what you bring and what you need. Move to DMs only by mutual consent.',
-    overwrites: botOnlyPosts,
+    topic: [
+      'Find cofounders, developers and collaborators, or build in public. Pick a tag for every post.',
+      'Structured cofounder requests: /cofounder. Reply in the post first; move to DMs only by mutual consent.',
+      'Never pay to "join" a team.',
+    ].join('\n'),
+    overwrites: memberPosts,
     forum: {
-      botOnlyPosts: true,
       layout: 1,
-      sort: 1,
+      sort: 0,
+      requireTag: true,
       tags: [
-        { name: 'Technical' },
-        { name: 'Business' },
-        { name: 'Design' },
-        { name: 'Growth' },
+        { name: 'Find a Cofounder' },
+        { name: 'Looking for Developers' },
+        { name: 'Collaboration' },
+        { name: 'Build in Public' },
         { name: 'Filled', moderated: true },
       ],
     },
   },
   {
-    key: 'developer_talk',
-    name: 'developer-talk',
-    kind: 'text',
-    category: 'cat_builders',
-    stage: 'prelaunch',
-    topic: 'Engineering talk: stacks, smart contracts, infra, code review.',
-  },
-  {
-    key: 'services_hiring',
-    name: 'services-and-hiring',
+    // One forum for selling, buying, revivals and discussion. Reuses the former project-revival forum.
+    // Selling / Buying / Project Revival are moderated tags: only REBORN Bot (structured /listing submissions) and
+    // staff can apply them, so members cannot publish an unstructured "offer".
+    key: 'marketplace',
+    formerKeys: ['project_revival'],
+    name: '♻️・marketplace',
     kind: 'forum',
     category: 'cat_builders',
-    stage: 'scale',
-    topic: 'Offer services or hire builders. No upfront payment requests in public threads.',
-    forum: { layout: 1, sort: 1, tags: [{ name: 'Hiring' }, { name: 'For Hire' }, { name: 'Audit' }] },
-  },
-
-  // MARKETPLACE
-  {
-    key: 'marketplace_discussion',
-    name: 'marketplace-discussion',
-    kind: 'text',
-    category: 'cat_marketplace',
     stage: 'prelaunch',
-    topic:
-      'Talk acquisitions, valuations and handovers. Community posts are not verified REBORN offers. Never send funds via DM.',
+    topic: [
+      'Community marketplace. Listings are community submissions, not verified REBORN offers.',
+      'Selling, Buying and Project Revival posts are created with /listing (structured, reviewed).',
+      'Use the Discussion tag for questions, valuations and handovers. Never send funds via DM.',
+    ].join('\n'),
+    overwrites: memberPosts,
     slowmode: 10,
-  },
-  {
-    key: 'project_revival',
-    name: 'project-revival',
-    kind: 'forum',
-    category: 'cat_marketplace',
-    stage: 'prelaunch',
-    topic: 'Abandoned or stalled projects looking for a second life. Submit with /listing revive.',
-    overwrites: botOnlyPosts,
     forum: {
-      botOnlyPosts: true,
       layout: 1,
-      sort: 1,
+      sort: 0,
+      requireTag: true,
       tags: [
-        { name: 'SaaS' },
-        { name: 'Web3' },
-        { name: 'Mobile' },
-        { name: 'Community' },
-        { name: 'Content' },
-        { name: 'Other' },
-        { name: 'Revived', moderated: true },
-      ],
-    },
-  },
-  {
-    key: 'sell_project',
-    name: 'sell-a-project',
-    kind: 'forum',
-    category: 'cat_marketplace',
-    stage: 'launch',
-    topic:
-      'Community listings created with /listing sell. Not verified by REBORN. Never pay outside an agreed, verifiable process.',
-    overwrites: botOnlyPosts,
-    forum: {
-      botOnlyPosts: true,
-      layout: 1,
-      sort: 1,
-      tags: [
+        { name: 'Selling', moderated: true },
+        { name: 'Buying', moderated: true },
+        { name: 'Project Revival', moderated: true },
+        { name: 'Discussion' },
         { name: 'SaaS' },
         { name: 'Web3' },
         { name: 'Mobile' },
@@ -425,107 +353,100 @@ export const CHANNELS: ChannelSpec[] = [
         { name: 'Content' },
         { name: 'Other' },
         { name: 'Sold', moderated: true },
-      ],
-    },
-  },
-  {
-    key: 'looking_to_buy',
-    name: 'looking-to-buy',
-    kind: 'forum',
-    category: 'cat_marketplace',
-    stage: 'launch',
-    topic: 'Buyer requests created with /listing buy. Describe what you want to acquire and your criteria.',
-    overwrites: botOnlyPosts,
-    forum: {
-      botOnlyPosts: true,
-      layout: 1,
-      sort: 1,
-      tags: [
-        { name: 'SaaS' },
-        { name: 'Web3' },
-        { name: 'Mobile' },
-        { name: 'Community' },
-        { name: 'Content' },
-        { name: 'Other' },
+        { name: 'Revived', moderated: true },
         { name: 'Closed', moderated: true },
       ],
     },
   },
   {
-    key: 'success_stories',
-    name: 'success-stories',
+    key: 'services_hiring',
+    name: '💼・services-and-hiring',
     kind: 'forum',
-    category: 'cat_marketplace',
+    category: 'cat_builders',
     stage: 'scale',
-    topic: 'Projects that found a second life. Curated by the team.',
-    overwrites: botOnlyPosts,
-    forum: { botOnlyPosts: true, layout: 2, sort: 1, tags: [{ name: 'Acquired' }, { name: 'Revived' }] },
+    topic: 'Offer services or hire builders. No upfront payment requests in public threads.',
+    overwrites: memberPosts,
+    forum: {
+      layout: 1,
+      sort: 1,
+      requireTag: true,
+      tags: [{ name: 'Hiring' }, { name: 'For Hire' }, { name: 'Audit' }],
+    },
   },
 
   // SUPPORT
   {
-    key: 'faq',
-    name: 'faq',
-    kind: 'text',
+    // Merges feature-requests and feedback. /suggest posts land here with the Suggestion tag and vote buttons.
+    key: 'feedback',
+    name: '💡・feedback',
+    kind: 'forum',
     category: 'cat_support',
     stage: 'prelaunch',
-    topic: 'Answers to common questions.',
-    overwrites: readOnly,
+    topic: [
+      'Feature requests, bug reports and suggestions for REBORN. Pick a tag for every post.',
+      'Structured suggestions with voting: /suggest. Private feedback: /feedback. Status tags are set by the team.',
+    ].join('\n'),
+    overwrites: memberPosts,
+    forum: {
+      layout: 1,
+      sort: 0,
+      requireTag: true,
+      tags: [
+        { name: 'Feature Request' },
+        { name: 'Bug Report' },
+        { name: 'Suggestion' },
+        { name: 'Under Review', moderated: true },
+        { name: 'Planned', moderated: true },
+        { name: 'Shipped', moderated: true },
+        { name: 'Declined', moderated: true },
+      ],
+    },
   },
   {
-    key: 'support_tickets',
-    name: 'support-tickets',
+    // One support entry point: tickets (private threads), scam reports and FAQ. Reuses the former support-tickets
+    // channel, so existing ticket threads stay where they are.
+    key: 'support',
+    formerKeys: ['support_tickets'],
+    name: '🎫・support',
     kind: 'text',
     category: 'cat_support',
     stage: 'prelaunch',
-    topic: 'Open a private ticket with the team. Tickets are private threads only you and staff can see.',
-    overwrites: readOnly,
-  },
-  {
-    key: 'report_scam',
-    name: 'report-a-scam',
-    kind: 'text',
-    category: 'cat_support',
-    stage: 'prelaunch',
-    topic: 'Report scams, impersonation and phishing privately. Reports are only visible to moderators.',
-    overwrites: readOnly,
+    topic:
+      'Open a private ticket, report a scam or read the FAQ. Tickets are private threads only you and staff see.',
+    overwrites: [
+      {
+        target: '@everyone',
+        deny: ['SendMessages', 'CreatePublicThreads', 'CreatePrivateThreads'],
+      },
+      {
+        target: 'role:verified',
+        // Ticket openers reply inside their private thread, which needs Send Messages in Threads.
+        allow: ['SendMessagesInThreads'],
+        deny: ['SendMessages', 'CreatePublicThreads', 'CreatePrivateThreads'],
+      },
+      ...staffCanPost,
+      BOT_ACCESS,
+    ],
   },
 
-  // EVENTS & VOICE
-  {
-    key: 'events',
-    name: 'events',
-    kind: 'text',
-    category: 'cat_events',
-    stage: 'prelaunch',
-    topic: 'AMAs, Spaces, office hours and community events. Opt in to Event Alerts in #choose-roles.',
-    overwrites: readOnly,
-  },
+  // VOICE
   {
     key: 'voice_lounge',
-    name: 'Lounge',
+    name: '🔊 Community Lounge',
     kind: 'voice',
-    category: 'cat_events',
+    category: 'cat_voice',
     stage: 'prelaunch',
     userLimit: 25,
   },
   {
-    key: 'voice_builders',
-    name: 'Builders Room',
-    kind: 'voice',
-    category: 'cat_events',
-    stage: 'prelaunch',
-    userLimit: 10,
-  },
-  {
     key: 'voice_cowork',
-    name: 'Coworking',
+    name: '🔊 Coworking',
     kind: 'voice',
-    category: 'cat_events',
+    category: 'cat_voice',
     stage: 'launch',
     userLimit: 15,
   },
-  { key: 'stage_townhall', name: 'Town Hall', kind: 'stage', category: 'cat_events', stage: 'scale' },
+  { key: 'stage_townhall', name: '🎙️ Town Hall', kind: 'stage', category: 'cat_voice', stage: 'scale' },
 
   // TEAM — PRIVATE
   {
@@ -633,6 +554,102 @@ export const CHANNELS: ChannelSpec[] = [
     stage: 'prelaunch',
     topic: 'Discord Community Server updates channel (required by Discord).',
   },
+
+  // ARCHIVE — retired by the Pre-Launch restructure. Same keys and types as before; moved and hidden, never deleted.
+  archived({
+    key: 'getting_started',
+    name: 'getting-started',
+    kind: 'text',
+    topic: 'How this server works and where to begin.',
+  }),
+  archived({
+    key: 'about',
+    name: 'about-reborn',
+    kind: 'text',
+    topic: 'What REBORN is, who it is for, and how it works.',
+  }),
+  archived({
+    key: 'roadmap',
+    name: 'roadmap',
+    kind: 'text',
+    topic: 'Where REBORN is heading. Updated by the team.',
+  }),
+  archived({
+    key: 'dev_updates',
+    name: 'development-updates',
+    kind: 'announcement',
+    topic: 'Build log from the REBORN team: shipped features, fixes and progress.',
+  }),
+  archived({
+    key: 'feature_requests',
+    name: 'feature-requests',
+    kind: 'forum',
+    topic: 'Feature requests before the restructure. New suggestions go to the feedback forum.',
+    forum: {
+      layout: 1,
+      sort: 0,
+      tags: [
+        { name: 'Marketplace' },
+        { name: 'Listings' },
+        { name: 'Trust & Safety' },
+        { name: 'UX' },
+        { name: 'Integrations' },
+        { name: 'Under Review', moderated: true },
+        { name: 'Planned', moderated: true },
+        { name: 'Shipped', moderated: true },
+        { name: 'Declined', moderated: true },
+      ],
+    },
+  }),
+  archived({
+    key: 'off_topic',
+    name: 'off-topic',
+    kind: 'text',
+    topic: 'Everything else. Rules still apply.',
+  }),
+  archived({
+    key: 'build_in_public',
+    name: 'build-in-public',
+    kind: 'forum',
+    topic:
+      'Build logs before the restructure. New build logs go to the networking forum (Build in Public tag).',
+    forum: {
+      layout: 1,
+      sort: 0,
+      tags: [{ name: 'Progress' }, { name: 'Milestone' }, { name: 'Launch' }, { name: 'Feedback Wanted' }],
+    },
+  }),
+  archived({
+    key: 'developer_talk',
+    name: 'developer-talk',
+    kind: 'text',
+    topic: 'Engineering talk: stacks, smart contracts, infra, code review.',
+  }),
+  archived({
+    key: 'marketplace_discussion',
+    name: 'marketplace-discussion',
+    kind: 'text',
+    topic: 'Marketplace talk before the restructure. Continue in the marketplace forum (Discussion tag).',
+  }),
+  archived({
+    key: 'faq',
+    name: 'faq',
+    kind: 'text',
+    topic: 'Answers to common questions. Now in the support panel.',
+  }),
+  archived({
+    key: 'report_scam',
+    name: 'report-a-scam',
+    kind: 'text',
+    topic: 'Scam reports. Now a button in the support panel and the Report message app.',
+  }),
+  archived({
+    key: 'events',
+    name: 'events',
+    kind: 'text',
+    topic: 'Events. Now announced in announcements and Discord Events.',
+  }),
+  archived({ key: 'voice_builders', name: 'Builders Room', kind: 'voice' }),
 ];
 
 export function channelSpec(key: string): ChannelSpec {

@@ -1,6 +1,6 @@
-import { BRAND, COMMUNITY_DISCLAIMER } from '../brand.js';
+import { BRAND } from '../brand.js';
 import { CID } from '../customIds.js';
-import type { MessageSpec } from './types.js';
+import type { EmbedSpec, MentionResolver, MessageSpec, Stage } from './types.js';
 import { stageIndex } from './types.js';
 
 const C = BRAND.colors;
@@ -16,7 +16,7 @@ export const RULES: { title: string; body: string }[] = [
   },
   {
     title: 'No unsolicited promotion',
-    body: 'Self-promotion belongs in #project-showcase and #build-in-public. No DM advertising, no referral links, no unsolicited token or NFT promotion.',
+    body: 'Self-promotion belongs in the project showcase and the networking forum (Build in Public tag). No DM advertising, no referral links, no unsolicited token or NFT promotion.',
   },
   {
     title: 'No spam',
@@ -45,7 +45,7 @@ export const RULES: { title: string; body: string }[] = [
 ];
 
 export const ENFORCEMENT =
-  'Moderators may remove content and apply warnings, timeouts or bans. Typical path: warning → timeout → ban. Scams, impersonation and hate speech can lead to an immediate ban. Appeals: open a ticket in #support-tickets.';
+  'Moderators may remove content and apply warnings, timeouts or bans. Typical path: warning → timeout → ban. Scams, impersonation and hate speech can lead to an immediate ban. Appeals: open a ticket in the support channel.';
 
 export const FAQ: { q: string; a: string }[] = [
   {
@@ -54,15 +54,15 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Can I buy or sell a project today?',
-    a: 'Not on the platform yet. Until launch, the community can discuss revivals and acquisitions here. Community posts are not verified offers.',
+    a: 'Not on the platform yet. Until launch, the community can propose revivals and discuss acquisitions in the marketplace forum. Community posts are not verified offers.',
   },
   {
     q: 'Will REBORN ever ask for my seed phrase or wallet?',
-    a: 'Never. Nobody from REBORN will ask for seed phrases, private keys, wallet connections or payments in Discord. Report anyone who does in #report-a-scam.',
+    a: 'Never. Nobody from REBORN will ask for seed phrases, private keys, wallet connections or payments in Discord. Report anyone who does with the Report a scam button in the support channel.',
   },
   {
     q: 'Is there a token or airdrop?',
-    a: 'Any official news is published only in #announcements and on X (@RebornMarketApp). Treat any other claim as a scam.',
+    a: 'Official news is published only in the announcements channel and on X (@RebornMarketApp). Treat any other claim as a scam.',
   },
   {
     q: 'How do I become an Early Supporter?',
@@ -70,7 +70,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'How do I get help?',
-    a: 'Open a private ticket in #support-tickets or use /ticket.',
+    a: 'Open a private ticket in the support channel or use /ticket open.',
   },
 ];
 
@@ -78,8 +78,50 @@ function footer(): string {
   return BRAND.footer;
 }
 
+/** "About REBORN" and "Roadmap" content, shown in the welcome panel (formerly #about-reborn and #roadmap). */
+function aboutEmbed(): EmbedSpec {
+  return {
+    title: 'About REBORN',
+    color: C.cobaltBlue,
+    description:
+      'Good projects stall every year: the founder moves on, funding runs out, the team splits. The code, users and brand still have value. REBORN is where those projects are bought, sold, taken over and revived by people ready to continue them.',
+    fields: [
+      { name: 'Buy', value: 'Acquire projects with existing code, users or brand.', inline: true },
+      { name: 'Sell', value: 'Hand over work you no longer have time for.', inline: true },
+      { name: 'Revive', value: 'Give stalled projects a second life.', inline: true },
+      {
+        name: 'Who it is for',
+        value:
+          'Web3 founders, developers, indie hackers, startup founders, project owners, buyers and builders.',
+      },
+    ],
+  };
+}
+
+function roadmapEmbed(m: MentionResolver): EmbedSpec {
+  const now = (s: Stage) => (m.stage === s ? ' · current' : '');
+  return {
+    title: 'Roadmap',
+    color: C.cobaltBlue,
+    description: `Dates are announced only when they are firm. Progress is posted in ${m.channel('announcements')}.`,
+    fields: [
+      {
+        name: `1 · Pre-Launch${now('prelaunch')}`,
+        value: 'Community foundation, early supporters, product feedback, revival proposals.',
+      },
+      {
+        name: `2 · Public Launch${now('launch')}`,
+        value: 'Marketplace opens: project listings, buyer requests, structured handovers.',
+      },
+      { name: `3 · Scale${now('scale')}`, value: 'AMAs, services and hiring, deeper builder programs.' },
+    ],
+    footer: footer(),
+  };
+}
+
 export const MESSAGES: MessageSpec[] = [
   {
+    // One message: welcome + about + roadmap, with the Verify button at the bottom where the channel opens.
     key: 'msg_welcome',
     channel: 'welcome',
     stage: 'prelaunch',
@@ -92,26 +134,29 @@ export const MESSAGES: MessageSpec[] = [
           description: [
             `**${BRAND.taglines.primary}**`,
             '',
-            'REBORN is a crypto-native marketplace to buy, sell, acquire and revive digital projects. This is the official community for founders, developers, indie hackers, buyers and sellers.',
+            'The official community of REBORN, the crypto-native marketplace to buy, sell and revive digital projects. Pre-launch.',
             '',
             '**Get access in under a minute**',
             `1. Read ${m.channel('rules')}`,
-            '2. Press **Verify** below and accept the rules',
+            '2. Press **Verify** and accept the rules',
             '3. Choose your interests to personalize the server',
           ].join('\n'),
           fields: [
             {
               name: 'Official links',
-              value: `X: ${BRAND.x.url}\nAnnouncements: ${m.channel('announcements')}`,
+              value: `X: ${BRAND.x.url}\nNews: ${m.channel('announcements')}`,
+              inline: true,
             },
             {
               name: 'Safety',
               value:
                 'We never ask for seed phrases, private keys, wallet connections or payments. Staff never DM first.',
+              inline: true,
             },
           ],
-          footer: footer(),
         },
+        aboutEmbed(),
+        roadmapEmbed(m),
       ],
       rows: [[{ customId: CID.onboardingStart, label: 'Verify', style: 'primary' }]],
     }),
@@ -139,249 +184,9 @@ export const MESSAGES: MessageSpec[] = [
     }),
   },
   {
-    key: 'msg_getting_started',
-    channel: 'getting_started',
-    stage: 'prelaunch',
-    pin: true,
-    build: (m) => ({
-      embeds: [
-        {
-          title: 'Getting Started',
-          color: C.electricBlue,
-          description: 'A short map of the server. Start with an introduction, then go where your work is.',
-          fields: [
-            {
-              name: 'Introduce yourself',
-              value: `${m.channel('introductions')}: who you are and what you build.`,
-            },
-            {
-              name: 'Follow REBORN',
-              value: `${m.channel('announcements')} · ${m.channel('roadmap')} · ${m.channel('dev_updates')}`,
-            },
-            {
-              name: 'Shape the product',
-              value: `${m.channel('feature_requests')} with /suggest · ${m.channel('feedback')} or /feedback for private notes`,
-            },
-            {
-              name: 'Builders',
-              value: `${m.channel('build_in_public')} · ${m.channel('showcase')} (/showcase) · ${m.channel('find_cofounder')} (/cofounder)`,
-            },
-            {
-              name: 'Marketplace',
-              value:
-                stageIndex(m.stage) >= stageIndex('launch')
-                  ? `${m.channel('sell_project')} · ${m.channel('looking_to_buy')} · ${m.channel('project_revival')} — use /listing`
-                  : `${m.channel('marketplace_discussion')} · ${m.channel('project_revival')} — use /listing revive`,
-            },
-            { name: 'Help', value: `${m.channel('faq')} · ${m.channel('support_tickets')} · /help` },
-            {
-              name: 'Personalize',
-              value: `${m.channel('choose_roles')}: interests and opt-in notifications.`,
-            },
-          ],
-          footer: footer(),
-        },
-      ],
-    }),
-  },
-  {
+    // Getting started map + role selection (formerly #getting-started and the roles panel).
     key: 'msg_roles',
     channel: 'choose_roles',
-    stage: 'prelaunch',
-    pin: true,
-    build: () => ({
-      embeds: [
-        {
-          title: 'Choose Your Roles',
-          color: C.electricBlue,
-          description: [
-            '**Interests** help members find the right people. They grant no permissions.',
-            '**Notifications** are opt-in. You only get pinged for what you choose.',
-          ].join('\n'),
-          fields: [
-            { name: 'Event Alerts', value: 'AMAs, Spaces, office hours.', inline: true },
-            { name: 'Bump Reminder', value: 'When the next DISBOARD bump is available.', inline: true },
-          ],
-          footer: footer(),
-        },
-      ],
-      rows: [
-        {
-          customId: CID.rolesInterests,
-          placeholder: 'Select your interests',
-          minValues: 0,
-          maxValues: 4,
-          options: [
-            {
-              label: 'Founder / Builder',
-              value: 'founder_builder',
-              description: 'Building or running a project',
-            },
-            { label: 'Developer', value: 'developer', description: 'Writing code, shipping products' },
-            { label: 'Buyer', value: 'buyer', description: 'Looking to acquire projects' },
-            { label: 'Seller', value: 'seller', description: 'Looking to sell or hand over a project' },
-          ],
-        },
-        [
-          { customId: `${CID.rolesToggle}:event_alerts`, label: 'Event Alerts', style: 'secondary' },
-          { customId: `${CID.rolesToggle}:bump_reminder`, label: 'Bump Reminder', style: 'secondary' },
-        ],
-      ],
-    }),
-  },
-  {
-    key: 'msg_about',
-    channel: 'about',
-    stage: 'prelaunch',
-    pin: true,
-    build: () => ({
-      embeds: [
-        {
-          title: 'About REBORN',
-          color: C.electricBlue,
-          description: [
-            `**${BRAND.taglines.primary}**`,
-            '',
-            'Thousands of good projects stall every year: the founder moves on, funding runs out, the team splits. The code, users and brand still have value. REBORN is a crypto-native marketplace where those projects can be bought, sold, acquired and revived by people ready to continue them.',
-          ].join('\n'),
-          fields: [
-            { name: 'Buy', value: 'Acquire projects with existing code, users or brand.', inline: true },
-            { name: 'Sell', value: 'Hand over work you no longer have time for.', inline: true },
-            { name: 'Revive', value: 'Give stalled projects a second life.', inline: true },
-            {
-              name: 'Who it is for',
-              value:
-                'Web3 founders, developers, indie hackers, startup founders, project owners, buyers and builders.',
-            },
-            { name: 'Status', value: 'Pre-launch. Follow #announcements and X for launch news.' },
-            { name: 'Official channels', value: `X: ${BRAND.x.url}` },
-          ],
-          footer: footer(),
-        },
-      ],
-    }),
-  },
-  {
-    key: 'msg_roadmap',
-    channel: 'roadmap',
-    stage: 'prelaunch',
-    pin: true,
-    build: (m) => ({
-      embeds: [
-        {
-          title: 'Roadmap',
-          color: C.electricBlue,
-          description:
-            'High-level phases. Dates are announced only when they are firm. Detailed progress is posted in development updates.',
-          fields: [
-            {
-              name: `Phase 1 · Pre-Launch${m.stage === 'prelaunch' ? ' (current)' : ''}`,
-              value: 'Community foundation, early supporters, product feedback, revival discussions.',
-            },
-            {
-              name: `Phase 2 · Public Launch${m.stage === 'launch' ? ' (current)' : ''}`,
-              value: 'Marketplace opens. Project listings, buyer requests, structured handovers.',
-            },
-            {
-              name: `Phase 3 · Scale${m.stage === 'scale' ? ' (current)' : ''}`,
-              value: 'AMAs, success stories, services and hiring, deeper builder programs.',
-            },
-          ],
-          footer: footer(),
-        },
-      ],
-    }),
-  },
-  {
-    key: 'msg_faq',
-    channel: 'faq',
-    stage: 'prelaunch',
-    pin: true,
-    build: () => ({
-      embeds: [
-        {
-          title: 'Frequently Asked Questions',
-          color: C.electricBlue,
-          fields: FAQ.map((f) => ({ name: f.q, value: f.a })),
-          footer: footer(),
-        },
-      ],
-    }),
-  },
-  {
-    key: 'msg_tickets',
-    channel: 'support_tickets',
-    stage: 'prelaunch',
-    pin: true,
-    build: () => ({
-      embeds: [
-        {
-          title: 'Support Tickets',
-          color: C.electricBlue,
-          description:
-            'Open a private ticket. Only you and the team can see it. One open ticket per member; please include as much detail as you can.',
-          fields: [
-            { name: 'General support', value: 'Questions about REBORN or this server.', inline: true },
-            { name: 'Bug report', value: 'Something broken on the website or bot.', inline: true },
-            { name: 'Marketplace inquiry', value: 'Listings, acquisitions, partnerships.', inline: true },
-            { name: 'Scam report', value: 'Scams, phishing or impersonation.', inline: true },
-          ],
-          footer: 'Never share seed phrases, private keys or passwords, not even in tickets.',
-        },
-      ],
-      rows: [
-        {
-          customId: CID.ticketOpen,
-          placeholder: 'Select a ticket type',
-          minValues: 1,
-          maxValues: 1,
-          options: [
-            { label: 'General support', value: 'general' },
-            { label: 'Bug report', value: 'bug' },
-            { label: 'Marketplace inquiry', value: 'marketplace' },
-            { label: 'Scam report', value: 'scam' },
-          ],
-        },
-      ],
-    }),
-  },
-  {
-    key: 'msg_report',
-    channel: 'report_scam',
-    stage: 'prelaunch',
-    pin: true,
-    build: () => ({
-      embeds: [
-        {
-          title: 'Report a Scam',
-          color: C.cobaltBlue,
-          description:
-            'Reports are private and go straight to moderators. You can also right-click any message → Apps → **Report message**.',
-          fields: [
-            {
-              name: 'Common scams',
-              value: [
-                '- Fake "support" DMs asking you to verify or sync a wallet',
-                '- Airdrop, mint or giveaway links you did not expect',
-                '- Accounts impersonating REBORN staff or partners',
-                '- Buyers or sellers asking for payment outside an agreed process',
-              ].join('\n'),
-            },
-            {
-              name: 'Remember',
-              value:
-                'REBORN never asks for seed phrases, private keys, wallet connections or payments on Discord.',
-            },
-          ],
-          footer: footer(),
-        },
-      ],
-      rows: [[{ customId: CID.reportOpen, label: 'Report privately', style: 'danger' }]],
-    }),
-  },
-  {
-    key: 'msg_marketplace',
-    channel: 'marketplace_discussion',
     stage: 'prelaunch',
     pin: true,
     build: (m) => {
@@ -389,44 +194,134 @@ export const MESSAGES: MessageSpec[] = [
       return {
         embeds: [
           {
-            title: 'Marketplace Guidelines',
+            title: 'Getting Started',
             color: C.electricBlue,
-            description: [
-              launched
-                ? 'Structured community submissions for selling, buying and reviving projects.'
-                : 'The REBORN marketplace is not live yet. Until launch, this space is for discussion and revival proposals.',
-              '',
-              COMMUNITY_DISCLAIMER,
-            ].join('\n'),
+            description: 'One purpose per channel. Start with an introduction, then go where your work is.',
             fields: [
               {
-                name: 'Before you post',
-                value: [
-                  '- Only submit projects you own or are authorized to represent',
-                  '- Be precise: stack, traction, reason for selling, what is included',
-                  '- No upfront payments, no pressure tactics, no off-platform escrow offers',
-                ].join('\n'),
+                name: 'Talk',
+                value: `${m.channel('general')} · ${m.channel('introductions')} · ${m.channel('web3_talk')}`,
               },
               {
-                name: 'Who can submit',
-                value:
-                  'Structured submissions require the Community Member role (earned through participation) to keep throwaway accounts out.',
+                name: 'Build',
+                value: `${m.channel('showcase')} with /showcase · ${m.channel('networking')} for cofounders, collaborators and build logs (/cofounder)`,
+              },
+              {
+                name: 'Marketplace',
+                value: launched
+                  ? `${m.channel('marketplace')}: /listing sell, buy or revive. Discussion posts welcome.`
+                  : `${m.channel('marketplace')}: propose revivals with /listing revive and discuss acquisitions. Listings open at public launch.`,
+              },
+              {
+                name: 'Shape REBORN',
+                value: `${m.channel('feedback')}: feature requests, bugs, /suggest with voting · /feedback for private notes`,
+              },
+              { name: 'Help', value: `${m.channel('support')}: tickets, scam reports, FAQ · /help` },
+              {
+                name: 'Events',
+                value: `Announced in ${m.channel('announcements')} and the server Events tab. Opt in to Event Alerts below.`,
+              },
+            ],
+          },
+          {
+            title: 'Choose Your Roles',
+            color: C.cobaltBlue,
+            description: [
+              '**Interests** help members find the right people. They grant no permissions.',
+              '**Notifications** are opt-in. You are only pinged for what you choose.',
+            ].join('\n'),
+            fields: [
+              { name: 'Event Alerts', value: 'AMAs, Spaces, office hours.', inline: true },
+              {
+                name: 'Bump Reminder',
+                value: 'Unlocks the bump channel and pings you when a DISBOARD bump is available.',
+                inline: true,
               },
             ],
             footer: footer(),
           },
         ],
         rows: [
-          launched
-            ? [
-                { customId: `${CID.listingOpen}:sell`, label: 'Sell a project', style: 'primary' },
-                { customId: `${CID.listingOpen}:buy`, label: 'Looking to buy', style: 'secondary' },
-                { customId: `${CID.listingOpen}:revive`, label: 'Propose a revival', style: 'secondary' },
-              ]
-            : [{ customId: `${CID.listingOpen}:revive`, label: 'Propose a revival', style: 'primary' }],
+          {
+            customId: CID.rolesInterests,
+            placeholder: 'Select your interests',
+            minValues: 0,
+            maxValues: 4,
+            options: [
+              {
+                label: 'Founder / Builder',
+                value: 'founder_builder',
+                description: 'Building or running a project',
+              },
+              { label: 'Developer', value: 'developer', description: 'Writing code, shipping products' },
+              { label: 'Buyer', value: 'buyer', description: 'Looking to acquire projects' },
+              { label: 'Seller', value: 'seller', description: 'Looking to sell or hand over a project' },
+            ],
+          },
+          [
+            { customId: `${CID.rolesToggle}:event_alerts`, label: 'Event Alerts', style: 'secondary' },
+            { customId: `${CID.rolesToggle}:bump_reminder`, label: 'Bump Reminder', style: 'secondary' },
+          ],
         ],
       };
     },
+  },
+  {
+    // One support panel: tickets, scam reports and FAQ. Same key as the former ticket panel, edited in place.
+    key: 'msg_tickets',
+    channel: 'support',
+    stage: 'prelaunch',
+    pin: true,
+    build: () => ({
+      embeds: [
+        {
+          title: 'Support',
+          color: C.electricBlue,
+          description:
+            'Choose what you need. Tickets and reports are private: only you and the team can see them.',
+          fields: [
+            {
+              name: 'Open a ticket',
+              value: 'General support, bug reports or marketplace inquiries. One open ticket per member.',
+            },
+            {
+              name: 'Report a scam',
+              value:
+                'Fake support DMs, wallet "verification", unexpected airdrop links, impersonation. Or right-click a message → Apps → **Report message**.',
+            },
+            { name: 'FAQ', value: 'Quick answers to the most common questions.' },
+          ],
+          footer:
+            'REBORN never asks for seed phrases, private keys, wallet connections or payments. Not even in tickets.',
+        },
+      ],
+      rows: [
+        {
+          customId: CID.ticketOpen,
+          placeholder: 'Open a private ticket…',
+          minValues: 1,
+          maxValues: 1,
+          options: [
+            {
+              label: 'General support',
+              value: 'general',
+              description: 'Questions about REBORN or this server',
+            },
+            { label: 'Bug report', value: 'bug', description: 'Something broken on the website or bot' },
+            {
+              label: 'Marketplace inquiry',
+              value: 'marketplace',
+              description: 'Listings, acquisitions, partnerships',
+            },
+            { label: 'Scam report', value: 'scam', description: 'Scams, phishing or impersonation' },
+          ],
+        },
+        [
+          { customId: CID.reportOpen, label: 'Report a scam', style: 'danger' },
+          { customId: CID.supportFaq, label: 'FAQ', style: 'secondary' },
+        ],
+      ],
+    }),
   },
   {
     key: 'msg_bump',
@@ -442,7 +337,7 @@ export const MESSAGES: MessageSpec[] = [
             'Bumping moves REBORN to the top of the DISBOARD listing so more builders can find us.',
             '',
             '**How**: type `/bump` here and pick the DISBOARD command. It can be used once every 2 hours.',
-            `**Reminders**: opt in to the Bump Reminder role in ${m.channel('choose_roles')} or with the button below. Only people who opted in are pinged.`,
+            `**Reminders**: only members with the Bump Reminder role see this channel and get pinged. Opt out below or in ${m.channel('choose_roles')}.`,
           ].join('\n'),
           footer:
             'Bumping is voluntary and never rewarded. Plain chat messages here are removed automatically.',
@@ -453,23 +348,14 @@ export const MESSAGES: MessageSpec[] = [
       ],
     }),
   },
-  {
-    key: 'msg_events',
-    channel: 'events',
-    stage: 'prelaunch',
-    pin: true,
-    build: (m) => ({
-      embeds: [
-        {
-          title: 'Events',
-          color: C.electricBlue,
-          description: `AMAs, Spaces, office hours and builder sessions are announced here and in the server Events tab. Opt in to Event Alerts in ${m.channel('choose_roles')}.`,
-          footer: footer(),
-        },
-      ],
-      rows: [
-        [{ customId: `${CID.rolesToggle}:event_alerts`, label: 'Toggle Event Alerts', style: 'secondary' }],
-      ],
-    }),
-  },
 ];
+
+/** FAQ shown privately by the support panel's FAQ button and /help. */
+export function faqEmbed(): EmbedSpec {
+  return {
+    title: 'Frequently Asked Questions',
+    color: C.electricBlue,
+    fields: FAQ.map((f) => ({ name: f.q, value: f.a })),
+    footer: footer(),
+  };
+}

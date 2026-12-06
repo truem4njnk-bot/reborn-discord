@@ -32,4 +32,5 @@ export const CID = {
   falsePositive: 'mod:fp', // + ':<warningId>'
   setupApply: 'setup:apply', // + ':<planHash>'
   announceModal: 'announce:modal',
+  supportFaq: 'support:faq', // support panel: shows the FAQ privately
 } as const;

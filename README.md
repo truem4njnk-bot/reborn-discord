@@ -45,6 +45,7 @@ commands, hardening).
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)         | Code layout, builder pipeline, data model                                         |
 | [SECURITY.md](docs/SECURITY.md)                 | Threat model, token handling, least privilege, incident response                  |
 | [BRAND_ASSETS.md](docs/BRAND_ASSETS.md)         | Using the original logo files                                                     |
+| [MIGRATION.md](docs/MIGRATION.md)               | Pre-Launch restructure: migration of the live server, Wick, rollback, checks      |
 | [REPORT.md](docs/REPORT.md)                     | Delivery report, test results, limitations                                        |
 
 ## Scripts

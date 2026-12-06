@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { mergeOverwrites } from '../builder/desired.js';
+import { PERSONAS, visibleChannels } from '../builder/visibility.js';
 import { BLUEPRINT } from '../config/blueprint/index.js';
 import { STAGE_LABELS, STAGES, type ChannelSpec } from '../config/blueprint/types.js';
 import { EXTERNAL_BOTS } from '../config/externalBots.js';
@@ -36,6 +37,7 @@ function access(ch: ChannelSpec): string {
       ? 'Verified members'
       : viewers.join(', ')
     : 'Everyone (incl. unverified)';
+  if (ch.archived) return 'Staff only · read-only archive';
   const posting = ch.forum?.botOnlyPosts
     ? 'posts via bot commands, replies open'
     : readOnly
@@ -58,14 +60,38 @@ const lines: string[] = [
   '',
 ];
 for (const stage of STAGES) {
-  const chans = BLUEPRINT.channels.filter((c) => c.stage === stage);
+  const chans = BLUEPRINT.channels.filter((c) => c.stage === stage && !c.archived);
   lines.push(
     `- **${STAGE_LABELS[stage]}** (\`${stage}\`): ${chans.length} channel(s)${stage === 'prelaunch' ? '' : ` — ${chans.map((c) => c.name).join(', ')}`}`,
   );
 }
-lines.push('', '## Categories and channels', '');
+lines.push(
+  '',
+  'Archived channels (retired by the Pre-Launch restructure) are kept only on servers where they already exist: moved to ARCHIVE, hidden from members, read-only for staff. They are never created on a new server.',
+  '',
+  '## Visible channels per member group',
+  '',
+  '| Member group | Pre-Launch | Public Launch | Scale |',
+  '|---|---|---|---|',
+);
+for (const [persona, roles] of Object.entries(PERSONAS))
+  lines.push(
+    `| ${persona} | ${STAGES.map((s) => visibleChannels(s, roles, { includeArchived: true }).length).join(' | ')} |`,
+  );
+lines.push(
+  '',
+  'Staff counts include the archive on a migrated server. Discord default channels left from server creation are not managed and not counted (see docs/MIGRATION.md).',
+  '',
+  '## Categories and channels',
+  '',
+);
 for (const cat of BLUEPRINT.categories) {
-  lines.push(`### ${cat.name}`, '', '| Channel | Type | Stage | Access | Purpose |', '|---|---|---|---|---|');
+  lines.push(
+    `### ${cat.name}${cat.archived ? ' (kept only if it exists)' : ''}`,
+    '',
+    '| Channel | Type | Stage | Access | Purpose |',
+    '|---|---|---|---|---|',
+  );
   for (const ch of BLUEPRINT.channels.filter((c) => c.category === cat.key)) {
     const name = ch.kind === 'voice' || ch.kind === 'stage' ? ch.name : `#${ch.name}`;
     lines.push(
@@ -75,9 +101,9 @@ for (const cat of BLUEPRINT.categories) {
   lines.push('');
 }
 lines.push('## Forum tags', '');
-for (const ch of BLUEPRINT.channels.filter((c) => c.forum))
+for (const ch of BLUEPRINT.channels.filter((c) => c.forum && !c.archived))
   lines.push(
-    `- **#${ch.name}**: ${ch.forum!.tags.map((t) => (t.moderated ? `${t.name} (staff only)` : t.name)).join(', ')}`,
+    `- **#${ch.name}**${ch.forum!.requireTag ? ' (tag required)' : ''}: ${ch.forum!.tags.map((t) => (t.moderated ? `${t.name} (bot/staff only)` : t.name)).join(', ')}`,
   );
 lines.push(
   '',
@@ -113,7 +139,7 @@ lines.push(
   `- Verification level: ${g.verificationLevel} (Medium: registered on Discord for 5+ minutes)`,
   `- Explicit content filter: ${g.explicitContentFilter} (scan all members)`,
   `- Default notifications: ${g.defaultMessageNotifications ? 'mentions only' : 'all messages'}`,
-  `- Community: enabled, rules → #rules, updates → #community-updates, safety alerts → #automod-log`,
+  `- Community: enabled, rules → rules, updates → #community-updates, safety alerts → #automod-log`,
   `- System messages → #member-log (join messages suppressed; the bot logs joins with invite attribution)`,
   '',
   '## Bot permission profiles',

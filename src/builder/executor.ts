@@ -19,6 +19,8 @@ export interface ExecuteContext {
   logger: Logger;
   backupPath?: string;
   blueprint?: Blueprint;
+  /** Pause (ms) before every operation that changes Discord, to stay below third-party anti-nuke thresholds. */
+  throttleMs?: number;
   onProgress?: (done: number, total: number, op: Op) => void;
 }
 
@@ -81,8 +83,14 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
   let applied = 0;
   const total = plan.ops.length;
 
+  const changesDiscord = (op: Op) => op.type !== 'resource.adopt' && op.type !== 'resource.rekey';
+  let first = true;
   for (const op of plan.ops) {
     try {
+      if (ctx.throttleMs && changesDiscord(op)) {
+        if (!first) await new Promise((r) => setTimeout(r, ctx.throttleMs));
+        first = false;
+      }
       await applyOp(op);
       applied++;
       ctx.onProgress?.(applied + skipped.length, total, op);
@@ -171,6 +179,24 @@ export async function executePlan(plan: Plan, ctx: ExecuteContext): Promise<Exec
         const previous = store.get(op.key) ?? null;
         store.set(op.key, kindOf(op), op.id!, previous?.content_hash ?? null);
         journal.record(op, op.id, previous, { key: op.key, discord_id: op.id });
+        return;
+      }
+      case 'resource.rekey': {
+        const from = String(op.meta?.from ?? '');
+        const previousFrom = store.get(from) ?? null;
+        const previousTo = store.get(op.key) ?? null;
+        store.set(op.key, kindOf(op), op.id!, previousFrom?.content_hash ?? null);
+        if (from && from !== op.key) store.delete(from);
+        journal.record(op, op.id, { from: previousFrom, to: previousTo }, { key: op.key, discord_id: op.id });
+        return;
+      }
+      case 'channel.archive': {
+        const current = channels.find((c) => c.id === op.id) ?? null;
+        if (!current) throw new Error(`channel ${op.id} no longer exists`);
+        const before = pick(current as unknown as Record<string, unknown>, Object.keys(body!));
+        const updated = await api.patchChannel(op.id!, body!);
+        channels = channels.map((c) => (c.id === updated.id ? updated : c));
+        journal.record(op, op.id, before, body);
         return;
       }
       case 'roles.reorder': {

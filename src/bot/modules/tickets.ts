@@ -6,6 +6,7 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
+  EmbedBuilder,
   MessageFlags,
   ModalBuilder,
   SlashCommandBuilder,
@@ -18,6 +19,7 @@ import {
   type RepliableInteraction,
   type ThreadChannel,
 } from 'discord.js';
+import { faqEmbed } from '../../config/blueprint/content.js';
 import { CID } from '../../config/customIds.js';
 import type { BotContext } from '../core/context.js';
 import { brandEmbed, logEmbed, sanitize } from '../core/embeds.js';
@@ -104,7 +106,7 @@ async function createTicket(i: ModalSubmitInteraction, type: string, ctx: BotCon
   if (openCount(ctx, guildId, i.user.id) >= ctx.config.get(guildId).tickets.maxOpenPerUser)
     throw new UserError('You already have an open ticket.');
   await i.deferReply({ flags: MessageFlags.Ephemeral });
-  const parent = await ctx.client.channels.fetch(requireChannelId(ctx, 'support_tickets'));
+  const parent = await ctx.client.channels.fetch(requireChannelId(ctx, 'support'));
   if (!parent || parent.type !== ChannelType.GuildText)
     throw new UserError('Ticket channel is misconfigured.');
 
@@ -274,6 +276,16 @@ async function ticketCommand(i: ChatInputCommandInteraction, ctx: BotContext) {
   }
 }
 
+/** The FAQ panel content as a discord.js embed. */
+export function faqEmbedBuilder(): EmbedBuilder {
+  const spec = faqEmbed();
+  return new EmbedBuilder()
+    .setTitle(spec.title!)
+    .setColor(spec.color!)
+    .addFields(spec.fields!.map((f) => ({ name: f.name, value: f.value })))
+    .setFooter({ text: spec.footer! });
+}
+
 export const ticketsModule: BotModule = {
   name: 'tickets',
   commands: [
@@ -319,6 +331,14 @@ export const ticketsModule: BotModule = {
     },
   ],
   components: [
+    {
+      // Support panel: FAQ shown privately (formerly the #faq channel).
+      prefix: CID.supportFaq,
+      level: 'member',
+      handle: async (i) => {
+        await i.reply({ flags: MessageFlags.Ephemeral, embeds: [faqEmbedBuilder()] });
+      },
+    },
     {
       prefix: CID.ticketOpen,
       level: 'member',

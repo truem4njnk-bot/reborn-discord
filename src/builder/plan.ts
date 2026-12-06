@@ -17,6 +17,8 @@ export type OpType =
   | 'message.create'
   | 'message.update'
   | 'resource.adopt'
+  | 'resource.rekey'
+  | 'channel.archive'
   | 'role.delete'
   | 'channel.delete'
   | 'automod.delete'
@@ -47,6 +49,8 @@ export interface Plan {
   warnings: string[];
   errors: string[];
   unmanaged: { roles: string[]; channels: string[] };
+  /** Suggestions for objects the builder does not manage (e.g. Discord's default channels). Never applied silently. */
+  proposals: string[];
   hash: string;
   createdAt: string;
 }

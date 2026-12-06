@@ -6,80 +6,74 @@
 
 Stages are additive. Activating a later stage only creates what is new; nothing is removed.
 
-- **Pre-Launch** (`prelaunch`): 40 channel(s)
-- **Public Launch** (`launch`): 3 channel(s) — sell-a-project, looking-to-buy, Coworking
-- **Scale** (`scale`): 4 channel(s) — ama-sessions, services-and-hiring, success-stories, Town Hall
+- **Pre-Launch** (`prelaunch`): 27 channel(s)
+- **Public Launch** (`launch`): 1 channel(s) — 🔊 Coworking
+- **Scale** (`scale`): 3 channel(s) — 🎤・ama-sessions, 💼・services-and-hiring, 🎙️ Town Hall
+
+Archived channels (retired by the Pre-Launch restructure) are kept only on servers where they already exist: moved to ARCHIVE, hidden from members, read-only for staff. They are never created on a new server.
+
+## Visible channels per member group
+
+| Member group             | Pre-Launch | Public Launch | Scale |
+| ------------------------ | ---------- | ------------- | ----- |
+| New member (unverified)  | 3          | 3             | 3     |
+| Verified member          | 13         | 14            | 17    |
+| Verified + Bump Reminder | 14         | 15            | 18    |
+| Moderator                | 40         | 41            | 44    |
+| Administrator            | 40         | 41            | 44    |
+| Founder                  | 40         | 41            | 44    |
+
+Staff counts include the archive on a migrated server. Discord default channels left from server creation are not managed and not counted (see docs/MIGRATION.md).
 
 ## Categories and channels
 
 ### START HERE
 
-| Channel          | Type         | Stage      | Access                                               | Purpose                                                                               |
-| ---------------- | ------------ | ---------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| #welcome         | Text         | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Welcome to REBORN. Every project deserves a second life.                              |
-| #rules           | Text         | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Read and accept the rules to unlock the community.                                    |
-| #announcements   | Announcement | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Official REBORN announcements. Follow this channel to get updates in your own server. |
-| #getting-started | Text         | Pre-Launch | Verified members · read-only (staff post)            | How this server works and where to begin.                                             |
-| #choose-roles    | Text         | Pre-Launch | Verified members · read-only (staff post)            | Pick your interests and notifications. You can change them any time.                  |
-
-### REBORN
-
-| Channel              | Type         | Stage      | Access                                                  | Purpose                                                                                                                        |
-| -------------------- | ------------ | ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| #about-reborn        | Text         | Pre-Launch | Verified members · read-only (staff post)               | What REBORN is, who it is for, and how it works.                                                                               |
-| #roadmap             | Text         | Pre-Launch | Verified members · read-only (staff post)               | Where REBORN is heading. Updated by the team.                                                                                  |
-| #development-updates | Announcement | Pre-Launch | Verified members · read-only (staff post)               | Build log from the REBORN team: shipped features, fixes and progress.                                                          |
-| #feature-requests    | Forum        | Pre-Launch | Verified members · posts via bot commands, replies open | Propose features with /suggest. One idea per post. Vote with the buttons, discuss in replies. Status tags are set by the team. |
-| #feedback            | Forum        | Pre-Launch | Verified members · open                                 | Share feedback on REBORN: what works, what does not, what is missing. Prefer private feedback? Use /feedback.                  |
-| #ama-sessions        | Forum        | Scale      | Verified members · posts via bot commands, replies open | Archive of AMA sessions. Each session has its own post with questions and answers.                                             |
+| Channel            | Type         | Stage      | Access                                               | Purpose                                                                                                  |
+| ------------------ | ------------ | ---------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| #👋・welcome       | Text         | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Welcome to REBORN. Every project deserves a second life. About, roadmap and verification.                |
+| #📜・rules         | Text         | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Read and accept the rules to unlock the community.                                                       |
+| #📢・announcements | Announcement | Pre-Launch | Everyone (incl. unverified) · read-only (staff post) | Official REBORN news, development updates and events. Follow this channel to get updates in your server. |
+| #🎭・choose-roles  | Text         | Pre-Launch | Verified members · read-only (staff post)            | Getting started, interests and opt-in notifications. Change them any time.                               |
 
 ### COMMUNITY
 
-| Channel        | Type                   | Stage      | Access                                                   | Purpose                                                                                                           |
-| -------------- | ---------------------- | ---------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| #general       | Text                   | Pre-Launch | Verified members · open                                  | Main conversation. Keep it friendly, keep it useful.                                                              |
-| #introductions | Text (slowmode 21600s) | Pre-Launch | Verified members · open                                  | Who you are, what you build, what you are looking for. One introduction per member.                               |
-| #web3-talk     | Text (slowmode 5s)     | Pre-Launch | Verified members · open                                  | Protocols, infrastructure, market structure. No shilling, no price calls.                                         |
-| #off-topic     | Text                   | Pre-Launch | Verified members · open                                  | Everything else. Rules still apply.                                                                               |
-| #bump          | Text                   | Pre-Launch | Verified members · open · Integration: DISBOARD may post | Help REBORN grow: run /bump (DISBOARD) when it is available. Opt in to reminders in #choose-roles. Commands only. |
+| Channel            | Type                   | Stage      | Access                                                                                                                   | Purpose                                                                                                            |
+| ------------------ | ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| #💬・general       | Text                   | Pre-Launch | Verified members · open                                                                                                  | Main conversation. Keep it friendly, keep it useful.                                                               |
+| #👤・introductions | Text (slowmode 21600s) | Pre-Launch | Verified members · open                                                                                                  | Who you are, what you build, what you are looking for. One introduction per member.                                |
+| #🌐・web3-talk     | Text (slowmode 5s)     | Pre-Launch | Verified members · open                                                                                                  | Protocols, infrastructure, market structure. No shilling, no price calls.                                          |
+| #🎤・ama-sessions  | Forum                  | Scale      | Verified members · posts via bot commands, replies open                                                                  | Archive of AMA sessions. Each session has its own post with questions and answers.                                 |
+| #🔔・bump          | Text                   | Pre-Launch | Founder, REBORN Team, Administrator, Moderator, Community Manager, Bump Reminder · open · Integration: DISBOARD may post | Help REBORN grow: run /bump (DISBOARD) when it is available. Visible to members with Bump Reminder. Commands only. |
 
-### BUILDERS HUB
+### BUILDERS & MARKETPLACE
 
-| Channel              | Type  | Stage      | Access                                                  | Purpose                                                                                                    |
-| -------------------- | ----- | ---------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| #build-in-public     | Forum | Pre-Launch | Verified members · open                                 | One thread per project. Post progress, metrics, launches and lessons. Ask for feedback openly.             |
-| #project-showcase    | Forum | Pre-Launch | Verified members · posts via bot commands, replies open | Show what you built with /showcase. Constructive feedback only. Not a marketplace listing.                 |
-| #find-a-cofounder    | Forum | Pre-Launch | Verified members · posts via bot commands, replies open | Find partners with /cofounder. State what you bring and what you need. Move to DMs only by mutual consent. |
-| #developer-talk      | Text  | Pre-Launch | Verified members · open                                 | Engineering talk: stacks, smart contracts, infra, code review.                                             |
-| #services-and-hiring | Forum | Scale      | Verified members · open                                 | Offer services or hire builders. No upfront payment requests in public threads.                            |
-
-### MARKETPLACE
-
-| Channel                 | Type                | Stage         | Access                                                  | Purpose                                                                                                                 |
-| ----------------------- | ------------------- | ------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| #marketplace-discussion | Text (slowmode 10s) | Pre-Launch    | Verified members · open                                 | Talk acquisitions, valuations and handovers. Community posts are not verified REBORN offers. Never send funds via DM.   |
-| #project-revival        | Forum               | Pre-Launch    | Verified members · posts via bot commands, replies open | Abandoned or stalled projects looking for a second life. Submit with /listing revive.                                   |
-| #sell-a-project         | Forum               | Public Launch | Verified members · posts via bot commands, replies open | Community listings created with /listing sell. Not verified by REBORN. Never pay outside an agreed, verifiable process. |
-| #looking-to-buy         | Forum               | Public Launch | Verified members · posts via bot commands, replies open | Buyer requests created with /listing buy. Describe what you want to acquire and your criteria.                          |
-| #success-stories        | Forum               | Scale         | Verified members · posts via bot commands, replies open | Projects that found a second life. Curated by the team.                                                                 |
+| Channel                                                                                                 | Type                 | Stage      | Access                                                  | Purpose                                                                                       |
+| ------------------------------------------------------------------------------------------------------- | -------------------- | ---------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| #🚀・project-showcase                                                                                   | Forum                | Pre-Launch | Verified members · posts via bot commands, replies open | Show what you built with /showcase. Constructive feedback only. Not a marketplace listing.    |
+| #🤝・networking                                                                                         | Forum                | Pre-Launch | Verified members · open                                 | Find cofounders, developers and collaborators, or build in public. Pick a tag for every post. |
+| Structured cofounder requests: /cofounder. Reply in the post first; move to DMs only by mutual consent. |
+| Never pay to "join" a team.                                                                             |
+| #♻️・marketplace                                                                                        | Forum (slowmode 10s) | Pre-Launch | Verified members · open                                 | Community marketplace. Listings are community submissions, not verified REBORN offers.        |
+| Selling, Buying and Project Revival posts are created with /listing (structured, reviewed).             |
+| Use the Discussion tag for questions, valuations and handovers. Never send funds via DM.                |
+| #💼・services-and-hiring                                                                                | Forum                | Scale      | Verified members · open                                 | Offer services or hire builders. No upfront payment requests in public threads.               |
 
 ### SUPPORT
 
-| Channel          | Type | Stage      | Access                                    | Purpose                                                                                      |
-| ---------------- | ---- | ---------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
-| #faq             | Text | Pre-Launch | Verified members · read-only (staff post) | Answers to common questions.                                                                 |
-| #support-tickets | Text | Pre-Launch | Verified members · read-only (staff post) | Open a private ticket with the team. Tickets are private threads only you and staff can see. |
-| #report-a-scam   | Text | Pre-Launch | Verified members · read-only (staff post) | Report scams, impersonation and phishing privately. Reports are only visible to moderators.  |
+| Channel                                                                                                     | Type  | Stage      | Access                                    | Purpose                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------- | ----- | ---------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| #💡・feedback                                                                                               | Forum | Pre-Launch | Verified members · open                   | Feature requests, bug reports and suggestions for REBORN. Pick a tag for every post.                      |
+| Structured suggestions with voting: /suggest. Private feedback: /feedback. Status tags are set by the team. |
+| #🎫・support                                                                                                | Text  | Pre-Launch | Verified members · read-only (staff post) | Open a private ticket, report a scam or read the FAQ. Tickets are private threads only you and staff see. |
 
-### EVENTS & VOICE
+### VOICE
 
-| Channel       | Type  | Stage         | Access                                    | Purpose                                                                                   |
-| ------------- | ----- | ------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| #events       | Text  | Pre-Launch    | Verified members · read-only (staff post) | AMAs, Spaces, office hours and community events. Opt in to Event Alerts in #choose-roles. |
-| Lounge        | Voice | Pre-Launch    | Verified members · open                   |                                                                                           |
-| Builders Room | Voice | Pre-Launch    | Verified members · open                   |                                                                                           |
-| Coworking     | Voice | Public Launch | Verified members · open                   |                                                                                           |
-| Town Hall     | Stage | Scale         | Verified members · open                   |                                                                                           |
+| Channel             | Type  | Stage         | Access                  | Purpose |
+| ------------------- | ----- | ------------- | ----------------------- | ------- |
+| 🔊 Community Lounge | Voice | Pre-Launch    | Verified members · open |         |
+| 🔊 Coworking        | Voice | Public Launch | Verified members · open |         |
+| 🎙️ Town Hall        | Stage | Scale         | Verified members · open |         |
 
 ### TEAM — PRIVATE
 
@@ -104,19 +98,37 @@ Stages are additive. Activating a later stage only creates what is new; nothing 
 | #bot-log           | Text | Pre-Launch | Founder, Administrator, Moderator · open                              | REBORN Bot operational events, configuration changes and builder runs.     |
 | #community-updates | Text | Pre-Launch | Founder, Administrator, Moderator · open                              | Discord Community Server updates channel (required by Discord).            |
 
+### ARCHIVE
+
+| Channel                 | Type         | Stage      | Access                         | Purpose                                                                                                                                                                            |
+| ----------------------- | ------------ | ---------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #getting-started        | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: How this server works and where to begin.                                                           |
+| #about-reborn           | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: What REBORN is, who it is for, and how it works.                                                    |
+| #roadmap                | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Where REBORN is heading. Updated by the team.                                                       |
+| #development-updates    | Announcement | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Build log from the REBORN team: shipped features, fixes and progress.                               |
+| #feature-requests       | Forum        | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Feature requests before the restructure. New suggestions go to the feedback forum.                  |
+| #off-topic              | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Everything else. Rules still apply.                                                                 |
+| #build-in-public        | Forum        | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Build logs before the restructure. New build logs go to the networking forum (Build in Public tag). |
+| #developer-talk         | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Engineering talk: stacks, smart contracts, infra, code review.                                      |
+| #marketplace-discussion | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Marketplace talk before the restructure. Continue in the marketplace forum (Discussion tag).        |
+| #faq                    | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Answers to common questions. Now in the support panel.                                              |
+| #report-a-scam          | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Scam reports. Now a button in the support panel and the Report message app.                         |
+| #events                 | Text         | Pre-Launch | Staff only · read-only archive | Archived during the Pre-Launch restructure. Read-only, staff only. Previously: Events. Now announced in announcements and Discord Events.                                          |
+| Builders Room           | Voice        | Pre-Launch | Staff only · read-only archive |                                                                                                                                                                                    |
+
+### LEGACY — EMPTY (kept only if it exists)
+
+| Channel | Type | Stage | Access | Purpose |
+| ------- | ---- | ----- | ------ | ------- |
+
 ## Forum tags
 
-- **#feature-requests**: Marketplace, Listings, Trust & Safety, UX, Integrations, Under Review (staff only), Planned (staff only), Shipped (staff only), Declined (staff only)
-- **#feedback**: Product, Website, Community, Bug
-- **#ama-sessions**: Upcoming, Archived
-- **#build-in-public**: Progress, Milestone, Launch, Feedback Wanted
-- **#project-showcase**: SaaS, Web3, AI, Mobile, Dev Tools, Community, Other
-- **#find-a-cofounder**: Technical, Business, Design, Growth, Filled (staff only)
-- **#services-and-hiring**: Hiring, For Hire, Audit
-- **#project-revival**: SaaS, Web3, Mobile, Community, Content, Other, Revived (staff only)
-- **#sell-a-project**: SaaS, Web3, Mobile, Community, Content, Other, Sold (staff only)
-- **#looking-to-buy**: SaaS, Web3, Mobile, Community, Content, Other, Closed (staff only)
-- **#success-stories**: Acquired, Revived
+- **#🎤・ama-sessions**: Upcoming, Archived
+- **#🚀・project-showcase**: SaaS, Web3, AI, Mobile, Dev Tools, Community, Other
+- **#🤝・networking** (tag required): Find a Cofounder, Looking for Developers, Collaboration, Build in Public, Filled (bot/staff only)
+- **#♻️・marketplace** (tag required): Selling (bot/staff only), Buying (bot/staff only), Project Revival (bot/staff only), Discussion, SaaS, Web3, Mobile, Community, Content, Other, Sold (bot/staff only), Revived (bot/staff only), Closed (bot/staff only)
+- **#💼・services-and-hiring** (tag required): Hiring, For Hire, Audit
+- **#💡・feedback** (tag required): Feature Request, Bug Report, Suggestion, Under Review (bot/staff only), Planned (bot/staff only), Shipped (bot/staff only), Declined (bot/staff only)
 
 ## Roles (top → bottom)
 
@@ -158,7 +170,7 @@ Stages are additive. Activating a later stage only creates what is new; nothing 
 - Verification level: 2 (Medium: registered on Discord for 5+ minutes)
 - Explicit content filter: 2 (scan all members)
 - Default notifications: mentions only
-- Community: enabled, rules → #rules, updates → #community-updates, safety alerts → #automod-log
+- Community: enabled, rules → rules, updates → #community-updates, safety alerts → #automod-log
 - System messages → #member-log (join messages suppressed; the bot logs joins with invite attribution)
 
 ## Bot permission profiles

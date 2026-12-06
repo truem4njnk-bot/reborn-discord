@@ -81,18 +81,20 @@ export function recommendations(ctx: BotContext, interests: string[]): string[] 
   const recs: (string | null)[] = [];
   recs.push(c('introductions') && `Say hello in ${c('introductions')}`);
   if (interests.includes('founder_builder'))
+    recs.push(c('showcase') && `Show your work in ${c('showcase')} with /showcase`);
+  if (interests.includes('founder_builder') || interests.includes('developer'))
     recs.push(
-      c('build_in_public') && `Start a build log in ${c('build_in_public')} and show work with /showcase`,
+      c('networking') &&
+        `Find cofounders, collaborators or share build logs in ${c('networking')} (/cofounder)`,
     );
   if (interests.includes('developer'))
-    recs.push(c('developer_talk') && `Talk engineering in ${c('developer_talk')}`);
-  if (interests.includes('founder_builder') || interests.includes('developer'))
-    recs.push(c('find_cofounder') && `Looking for a partner? ${c('find_cofounder')} with /cofounder`);
+    recs.push(c('web3_talk') && `Talk protocols and infrastructure in ${c('web3_talk')}`);
   if (interests.includes('buyer') || interests.includes('seller'))
-    recs.push(c('marketplace_discussion') && `Acquisitions and handovers: ${c('marketplace_discussion')}`);
-  if (interests.includes('seller'))
-    recs.push(c('project_revival') && `Stalled project? Propose a revival in ${c('project_revival')}`);
-  recs.push(c('feature_requests') && `Shape REBORN: ${c('feature_requests')} with /suggest`);
+    recs.push(
+      c('marketplace') &&
+        `Acquisitions, revivals and handovers: ${c('marketplace')} (Discussion tag, /listing)`,
+    );
+  recs.push(c('feedback') && `Shape REBORN: ${c('feedback')} with /suggest`);
   recs.push(c('choose_roles') && `Opt in to Event Alerts or Bump Reminder in ${c('choose_roles')}`);
   return recs.filter((r): r is string => Boolean(r));
 }
@@ -335,7 +337,7 @@ export const onboardingModule: BotModule = {
           embeds: [
             brandEmbed(
               'Your interests',
-              'Interests grant no permissions. Notifications are toggled in #choose-roles.',
+              'Interests grant no permissions. Notifications are toggled in the choose-roles channel.',
             ),
           ],
           components: [interestSelect(selected, CID.rolesInterests)],

@@ -49,6 +49,10 @@ export function describeRollback(db: Db, runId: string): string[] {
       case 'role.delete':
       case 'channel.delete':
         return `#${r.seq} recreate deleted ${r.kind} "${r.key}" from journal snapshot (new id)`;
+      case 'resource.rekey':
+        return `#${r.seq} restore the previous key of ${r.kind} "${r.key}" (Discord object untouched)`;
+      case 'channel.archive':
+        return `#${r.seq} move ${r.kind} ${r.discord_id} back and restore its permissions`;
       case 'channel.move':
         return `#${r.seq} move ${r.kind} "${r.key}" back to its previous category`;
       default:
@@ -101,8 +105,17 @@ export async function rollbackRun(
           if (before) await api.patchRole(r.discord_id!, before);
           break;
         case 'channel.update':
+        case 'channel.archive':
           if (before) await api.patchChannel(r.discord_id!, before);
           break;
+        case 'resource.rekey': {
+          const prev = before as { from: ResourceRow | null; to: ResourceRow | null } | null;
+          if (prev?.from)
+            store.set(prev.from.key, prev.from.kind, prev.from.discord_id, prev.from.content_hash);
+          if (prev?.to) store.set(r.key, prev.to.kind, prev.to.discord_id, prev.to.content_hash);
+          else if (prev?.from?.key !== r.key) store.delete(r.key);
+          break;
+        }
         case 'automod.update':
           if (before) await api.patchAutoModRule(r.discord_id!, before);
           break;

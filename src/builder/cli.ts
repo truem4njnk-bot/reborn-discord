@@ -14,8 +14,9 @@ import { apply, currentStage, plan, PlanMismatchError } from './service.js';
 const HELP = `REBORN Server Builder
 
 Usage:
-  npm run builder -- plan     [--stage prelaunch|launch|scale] [--prune]
-  npm run builder -- apply    --confirm <planHash> [--stage ...] [--prune --allow-destructive]
+  npm run builder -- plan     [--stage prelaunch|launch|scale] [--prune] [--archive-defaults]
+  npm run builder -- apply    --confirm <planHash> [--stage ...] [--archive-defaults] [--throttle <ms>]
+                              [--prune --allow-destructive]
   npm run builder -- backup
   npm run builder -- runs
   npm run builder -- rollback <runId> [--yes]
@@ -27,6 +28,9 @@ Safety:
   - "apply" only runs the exact plan you approved (hash must match) and takes a backup first.
   - Existing roles/channels outside the blueprint are never modified or deleted.
   - --prune only removes objects the builder itself created that are no longer in the blueprint.
+  - --archive-defaults moves Discord's default channels into the hidden archive (never deletes); pass it to both
+    plan and apply.
+  - --throttle <ms> pauses between changing requests (e.g. 4000 while Wick anti-nuke is active).
 `;
 
 async function main(): Promise<number> {
@@ -36,6 +40,8 @@ async function main(): Promise<number> {
       stage: { type: 'string' },
       confirm: { type: 'string' },
       prune: { type: 'boolean', default: false },
+      'archive-defaults': { type: 'boolean', default: false },
+      throttle: { type: 'string' },
       'allow-destructive': { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -85,13 +91,20 @@ async function main(): Promise<number> {
       return 0;
     }
     case 'plan': {
-      const { plan: p, reportPath } = await plan(deps, stage, values.prune);
+      const { plan: p, reportPath } = await plan(deps, stage, {
+        prune: values.prune,
+        archiveDefaults: values['archive-defaults'],
+      });
       console.log(
         `Dry run for stage ${STAGE_LABELS[stage]} — ${p.ops.length} operation(s). Nothing was changed.`,
       );
       for (const op of p.ops) console.log(`  ${op.destructive ? '!!' : '·'} ${op.summary}`);
       for (const w of p.warnings) console.warn(`  warning: ${w}`);
       for (const e of p.errors) console.error(`  error: ${e}`);
+      if (p.proposals.length) {
+        console.log('\nProposals (not applied):');
+        for (const line of p.proposals) console.log(`  - ${line}`);
+      }
       console.log(`\nReport: ${reportPath}\nPlan hash: ${p.hash}`);
       if (p.ops.length && !p.errors.length)
         console.log(
@@ -106,10 +119,17 @@ async function main(): Promise<number> {
         );
         return 2;
       }
+      const throttle = values.throttle === undefined ? 0 : Number(values.throttle);
+      if (!Number.isInteger(throttle) || throttle < 0 || throttle > 60_000) {
+        console.error('--throttle must be a whole number of milliseconds between 0 and 60000.');
+        return 2;
+      }
       try {
         const { result, reportPath, backupPath } = await apply(deps, stage, values.confirm, {
           prune: values.prune,
+          archiveDefaults: values['archive-defaults'],
           allowDestructive: values['allow-destructive'],
+          throttleMs: throttle,
         });
         console.log(`Backup: ${backupPath}`);
         console.log(`Run ${result.runId}: ${result.status}, ${result.applied} operation(s) applied.`);
