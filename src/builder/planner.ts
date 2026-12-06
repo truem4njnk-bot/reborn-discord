@@ -14,6 +14,12 @@ import {
   type RefResolver,
 } from './desired.js';
 import { autoModLimitErrors, LIMITS, messageLimitErrors } from './limits.js';
+import {
+  checkChannelChange,
+  MISSING_PERMISSIONS_HELP,
+  type BotIdentity,
+  type RawOverwrite,
+} from './permissionCheck.js';
 import { planHash, sha256, type Op, type Plan } from './plan.js';
 import type { ResourceRow } from './resources.js';
 
@@ -393,10 +399,32 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
     }
   };
 
+  /**
+   * Overwrites the blueprint does not manage (roles it does not know, such as an anti-nuke quarantine role, and
+   * member overwrites other than the bot's own) are carried over unchanged instead of being wiped by the full
+   * permission_overwrites rewrite. Mutates and returns the body.
+   */
+  const preservedOn: string[] = [];
+  const keepForeignOverwrites = (body: Record<string, unknown>, actual: RawChannel, label: string) => {
+    const managed = new Set<string>([guildId, ...roleIds.values()]);
+    const foreign = (actual.permission_overwrites ?? []).filter((o) =>
+      o.type === 0 ? !managed.has(o.id) : o.id !== appId,
+    );
+    if (!foreign.length) return body;
+    preservedOn.push(`${label} (${foreign.length})`);
+    body.permission_overwrites = [
+      ...(body.permission_overwrites as unknown[]),
+      ...foreign.map((o) => ({ id: o.id, type: o.type, allow: String(o.allow), deny: String(o.deny) })),
+    ];
+    return body;
+  };
+
   const archivedSkipped: string[] = [];
   for (const spec of bp.categories) {
     const found = findChannel(spec, [CHANNEL_TYPE.category]);
-    const body = desiredCategory(spec);
+    const body = found
+      ? keepForeignOverwrites(desiredCategory(spec), found.actual, spec.name)
+      : desiredCategory(spec);
     if (!found) {
       if (spec.archived) {
         archivedSkipped.push(spec.name);
@@ -443,7 +471,9 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         ? [CHANNEL_TYPE.text, CHANNEL_TYPE.announcement]
         : [desiredType];
     const found = findChannel(spec, compatible, spec.category);
-    const body = desiredChannel(spec, bp, communityTarget);
+    const body = found
+      ? keepForeignOverwrites(desiredChannel(spec, bp, communityTarget), found.actual, spec.name)
+      : desiredChannel(spec, bp, communityTarget);
     const target = needsCommunity(spec.kind) && !communityNow ? deferred : ops;
     const label = spec.kind === 'voice' || spec.kind === 'stage' ? spec.name : `#${spec.name}`;
     if (!found) {
@@ -787,6 +817,26 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
       );
   }
 
+  if (preservedOn.length)
+    warnings.push(
+      `Permission overwrites not managed by the blueprint are kept unchanged (e.g. anti-nuke quarantine roles): ${preservedOn.join(', ')}`,
+    );
+
+  // ── Permission preflight: what Discord would reject with 50013 "Missing Permissions" ─────────────────────────
+  if (member) {
+    const bot: BotIdentity = {
+      everyoneId: guildId,
+      userId: appId,
+      roleIds: member.roles,
+      rolePermissions: new Map(roles.map((r) => [r.id, BigInt(r.permissions)])),
+    };
+    const problems = simulatePermissions(ops, channels, bot, resolver);
+    if (problems.length) {
+      errors.push(...problems);
+      errors.push(MISSING_PERMISSIONS_HELP);
+    }
+  }
+
   if (unmanaged.channels.length)
     warnings.push(
       `${unmanaged.channels.length} channel(s) not in the blueprint are left untouched. Review their permissions: ${unmanaged.channels.join(', ')}`,
@@ -804,6 +854,74 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
     hash: planHash(guildId, ctx.stage, ops),
     createdAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Walks the plan in execution order over a simulated copy of the live channels (categories are updated before the
+ * channels moved into them, moves change the parent the next update is checked against) and returns one message per
+ * operation Discord would reject for lack of permissions. Never contacts Discord.
+ */
+export function simulatePermissions(
+  ops: Op[],
+  live: RawChannel[],
+  bot: BotIdentity,
+  resolver: RefResolver,
+): string[] {
+  interface SimChannel {
+    name: string;
+    parent: string | null;
+    overwrites: RawOverwrite[];
+  }
+  const state = new Map<string, SimChannel>(
+    live.map((c) => [
+      c.id,
+      {
+        name: c.name,
+        parent: c.parent_id ?? null,
+        overwrites: (c.permission_overwrites ?? []).map((o) => ({
+          id: o.id,
+          type: o.type,
+          allow: String(o.allow),
+          deny: String(o.deny),
+        })),
+      },
+    ]),
+  );
+  const problems: string[] = [];
+  const parentOf = (id: string | null) => (id ? state.get(id) : undefined);
+  for (const op of ops) {
+    if (!['channel.create', 'channel.update', 'channel.move', 'channel.archive'].includes(op.type)) continue;
+    const body = op.body ? resolveRefs(op.body, resolver) : {};
+    const changes = op.changes ?? Object.keys(body);
+    const id = op.type === 'channel.create' ? `<pending:channel:${op.key}>` : op.id!;
+    const current = op.type === 'channel.create' ? null : (state.get(id) ?? null);
+    if (op.type !== 'channel.create' && !current) continue;
+    const parentId =
+      (op.type === 'channel.create' || op.type === 'channel.move' || op.type === 'channel.archive') &&
+      'parent_id' in body
+        ? ((body.parent_id as string | null) ?? null)
+        : (current?.parent ?? null);
+    const next =
+      op.type !== 'channel.move' && changes.includes('permission_overwrites') && body.permission_overwrites
+        ? (body.permission_overwrites as RawOverwrite[])
+        : undefined;
+    const parent = op.kind === 'category' ? undefined : parentOf(parentId);
+    for (const p of checkChannelChange(bot, {
+      current: current?.overwrites ?? null,
+      next,
+      parent: parent?.overwrites ?? null,
+      parentName: parent?.name,
+    }))
+      problems.push(
+        `${op.key}: Discord would reject "${op.summary}" with Missing Permissions: ${p.message}.`,
+      );
+    state.set(id, {
+      name: String(body.name ?? current?.name ?? op.key),
+      parent: op.kind === 'category' ? null : parentId,
+      overwrites: next ?? current?.overwrites ?? [],
+    });
+  }
+  return problems;
 }
 
 function channelName(bp: Blueprint, key: string): string {

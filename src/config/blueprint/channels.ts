@@ -97,7 +97,10 @@ const ARCHIVE_ONLY: OverwriteSpec[] = [
     ],
   },
   ...STAFF_VIEW.map((o) => ({ ...o, allow: ['ViewChannel', 'ReadMessageHistory'] as Perm[] })),
-  BOT_ACCESS,
+  // Discord only accepts an overwrite bit from a bot that holds that bit in the parent category. @everyone is denied
+  // AddReactions and Connect here, so the bot role must keep them in the archive, otherwise every channel moved into
+  // the archive is rejected with 50013 "Missing Permissions" (production incident, Pre-Launch migration).
+  { ...BOT_ACCESS, allow: [...BOT_ACCESS.allow!, 'AddReactions', 'Connect'] },
 ];
 
 /** Forums where members open posts themselves; a tag is required so one forum can replace several channels. */
