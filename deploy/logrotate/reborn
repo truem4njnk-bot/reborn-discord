@@ -1,0 +1,11 @@
+# Only needed if you redirect bot output to files (e.g. journald forwarding or a custom ExecStart redirect).
+/opt/reborn-discord/logs/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su reborn reborn
+}

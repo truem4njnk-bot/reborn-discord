@@ -1,0 +1,42 @@
+# REBORN Community Bot — systemd unit (alternative to Docker).
+# Install: see docs/DEPLOYMENT.md. Assumes the repo at /opt/reborn-discord, owned by user "reborn".
+[Unit]
+Description=REBORN Community Bot
+Documentation=file:///opt/reborn-discord/docs/DEPLOYMENT.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=reborn
+Group=reborn
+WorkingDirectory=/opt/reborn-discord
+EnvironmentFile=/opt/reborn-discord/.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning dist/bot/index.js
+Restart=always
+RestartSec=10
+StartLimitIntervalSec=300
+StartLimitBurst=10
+TimeoutStopSec=20
+# Logs go to journald (rotation via journald.conf) and, optionally, to a file rotated by deploy/logrotate.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=reborn-bot
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/reborn-discord/data /opt/reborn-discord/backups /opt/reborn-discord/reports
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+CapabilityBoundingSet=
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

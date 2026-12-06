@@ -1,0 +1,64 @@
+# REBORN Discord infrastructure.
+#   docker compose up -d bot                         → 24/7 community bot
+#   docker compose run --rm builder plan             → Server Builder dry-run (read-only)
+#   docker compose run --rm builder apply --confirm <hash>
+#   docker compose run --rm deploy-commands          → register slash commands
+services:
+  bot:
+    build: .
+    image: reborn-discord:latest
+    container_name: reborn-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/reborn.db
+      BACKUP_DIR: /app/backups
+      REPORT_DIR: /app/reports
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
+      - ./reports:/app/reports
+    ports:
+      - '127.0.0.1:8080:8080' # health endpoint, never exposed publicly
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+
+  builder:
+    image: reborn-discord:latest
+    profiles: ['tools']
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/reborn.db
+      BACKUP_DIR: /app/backups
+      REPORT_DIR: /app/reports
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
+      - ./reports:/app/reports
+    entrypoint: ['node', '--disable-warning=ExperimentalWarning', 'dist/builder/cli.js']
+    command: ['--help']
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  deploy-commands:
+    image: reborn-discord:latest
+    profiles: ['tools']
+    env_file: .env
+    entrypoint: ['node', '--disable-warning=ExperimentalWarning', 'dist/scripts/deployCommands.js']
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
