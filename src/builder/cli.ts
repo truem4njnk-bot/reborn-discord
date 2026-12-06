@@ -117,7 +117,17 @@ async function main(): Promise<number> {
         if (result.error) console.error(`  error: ${result.error}`);
         console.log(`Report: ${reportPath}`);
         if (result.status === 'failed')
-          console.log(`\nInspect, then roll back with:\n  npm run builder -- rollback ${result.runId} --yes`);
+          console.log(
+            [
+              '',
+              'The run stopped. Everything created so far is recorded and will be reused, not duplicated.',
+              'To continue the build, create a fresh plan from the current server state and approve it:',
+              `  npm run builder -- plan --stage ${stage}`,
+              `  npm run builder -- apply --stage ${stage} --confirm <new hash>`,
+              'Or undo this run:',
+              `  npm run builder -- rollback ${result.runId} --yes`,
+            ].join('\n'),
+          );
         return result.status === 'succeeded' ? 0 : 1;
       } catch (err) {
         console.error(err instanceof Error ? err.message : String(err));

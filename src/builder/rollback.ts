@@ -49,6 +49,8 @@ export function describeRollback(db: Db, runId: string): string[] {
       case 'role.delete':
       case 'channel.delete':
         return `#${r.seq} recreate deleted ${r.kind} "${r.key}" from journal snapshot (new id)`;
+      case 'channel.move':
+        return `#${r.seq} move ${r.kind} "${r.key}" back to its previous category`;
       default:
         return `#${r.seq} restore previous state of ${r.kind} "${r.key}" (${r.op})`;
     }
@@ -131,9 +133,25 @@ export async function rollbackRun(
             (before as { id: string; position: number }[]).filter((p) => p.position >= 1),
           );
           break;
-        case 'channels.reorder':
-          await api.setChannelPositions(before);
+        case 'channel.move':
+          if (before) await api.patchChannel(r.discord_id!, { parent_id: before.parent_id ?? null });
           break;
+        case 'channels.reorder': {
+          // Journals written before the parent_id fix may contain parent_id per entry. Restore any category change
+          // one channel at a time, then send positions only (Discord allows one parent_id change per bulk request).
+          const entries = before as { id: string; position: number; parent_id?: string | null }[];
+          const live = new Map((await api.listChannels()).map((c) => [c.id, c]));
+          for (const e of entries) {
+            const ch = live.get(e.id);
+            if (!ch || e.parent_id === undefined || (ch.parent_id ?? null) === (e.parent_id ?? null))
+              continue;
+            await api.patchChannel(e.id, { parent_id: e.parent_id ?? null });
+          }
+          await api.setChannelPositions(
+            entries.filter((e) => live.has(e.id)).map(({ id, position }) => ({ id, position })),
+          );
+          break;
+        }
         case 'role.delete': {
           const role = before as RawRole | null;
           if (role) {

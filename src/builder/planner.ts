@@ -12,6 +12,7 @@ import {
   resolveRefs,
   type RefResolver,
 } from './desired.js';
+import { autoModLimitErrors, LIMITS, messageLimitErrors } from './limits.js';
 import { planHash, sha256, type Op, type Plan } from './plan.js';
 import type { ResourceRow } from './resources.js';
 
@@ -141,7 +142,8 @@ export function diffAutoMod(desired: Record<string, unknown>, actual: RawAutoMod
   return changes;
 }
 
-function sortGroup(type: number): number {
+/** Discord sorts text-like channels before voice-like channels inside a category. */
+export function sortGroup(type: number): number {
   return type === CHANNEL_TYPE.voice || type === CHANNEL_TYPE.stage ? 1 : 0;
 }
 
@@ -414,7 +416,20 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         id: actual.id,
         summary: `Adopt existing channel #${actual.name}`,
       });
-    const changes = diffChannel(resolveRefs(body, resolver), actual);
+    const allChanges = diffChannel(resolveRefs(body, resolver), actual);
+    // A category change is its own operation (one PATCH /channels/{id} per channel). It is never mixed into the bulk
+    // position update, which Discord limits to one parent_id change per request.
+    if (allChanges.includes('parent_id'))
+      target.push({
+        type: 'channel.move',
+        key: spec.key,
+        kind: 'channel',
+        id: actual.id,
+        body: { parent_id: body.parent_id },
+        changes: ['parent_id'],
+        summary: `Move ${spec.kind === 'voice' || spec.kind === 'stage' ? spec.name : '#' + spec.name} to category ${spec.category}`,
+      });
+    const changes = allChanges.filter((c) => c !== 'parent_id');
     if (changes.length)
       target.push({
         type: 'channel.update',
@@ -425,6 +440,18 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
         changes,
         summary: `Update #${spec.name}: ${changes.join(', ')}`,
       });
+  }
+
+  // Discord limits checked before anything is sent.
+  for (const cat of bp.categories) {
+    const count = bp.channels.filter((c) => c.category === cat.key).length;
+    if (count > LIMITS.channel.perCategory)
+      errors.push(
+        `${cat.key}: ${count} channels (Discord allows ${LIMITS.channel.perCategory} per category)`,
+      );
+  }
+  for (const spec of [...bp.categories, ...bp.channels]) {
+    if (spec.name.length > LIMITS.channel.name) errors.push(`${spec.key}: name too long`);
   }
 
   // ── Community ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -507,6 +534,7 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
     const claimed = new Set<string>();
     for (const spec of bp.automod) {
       const body = desiredAutoMod(spec, 'automod_log');
+      errors.push(...autoModLimitErrors(spec.key, body));
       const mapped = mapping.get(spec.key);
       let actual = mapped ? automodRules.find((r) => r.id === mapped.discord_id) : undefined;
       if (!actual) actual = automodRules.find((r) => !claimed.has(r.id) && norm(r.name) === norm(spec.name));
@@ -569,6 +597,7 @@ export async function buildPlan(ctx: PlanContext): Promise<Plan> {
   const mention = mentionResolver(ctx.stage, roleIds, channelIds, bp);
   for (const spec of bp.messages) {
     const body = messageBody(spec.build(mention));
+    errors.push(...messageLimitErrors(spec.key, body as unknown as Record<string, unknown>));
     const hash = sha256(body);
     const channelId = channelIds.get(spec.channel);
     const mapped = mapping.get(spec.key);

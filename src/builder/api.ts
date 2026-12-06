@@ -104,6 +104,12 @@ export interface MessageBody {
  * Narrow Discord surface used by the Server Builder. Real implementation: {@link RestGuildApi} on top of
  * @discordjs/rest, which implements Discord's rate-limit buckets, global limits and 429 retry-after handling.
  */
+/** One entry of a bulk channel position update. Never includes parent_id (see setChannelPositions). */
+export interface ChannelPosition {
+  id: string;
+  position: number;
+}
+
 export interface GuildApi {
   getGuild(): Promise<RawGuild>;
   patchGuild(body: Record<string, unknown>): Promise<RawGuild>;
@@ -116,9 +122,12 @@ export interface GuildApi {
   createChannel(body: Record<string, unknown>): Promise<RawChannel>;
   patchChannel(id: string, body: Record<string, unknown>): Promise<RawChannel>;
   deleteChannel(id: string): Promise<void>;
-  setChannelPositions(
-    positions: { id: string; position: number; parent_id?: string | null; lock_permissions?: boolean }[],
-  ): Promise<void>;
+  /**
+   * Bulk position update (PATCH /guilds/{id}/channels). Positions only: Discord rejects a bulk request in which more
+   * than one entry carries `parent_id` ("Only one channel can have a parent_id modified at a time"), so category
+   * changes go through {@link GuildApi.patchChannel}, one channel per request.
+   */
+  setChannelPositions(positions: ChannelPosition[]): Promise<void>;
   listAutoModRules(): Promise<RawAutoModRule[]>;
   createAutoModRule(body: Record<string, unknown>): Promise<RawAutoModRule>;
   patchAutoModRule(id: string, body: Record<string, unknown>): Promise<RawAutoModRule>;
@@ -218,10 +227,11 @@ export class RestGuildApi implements GuildApi {
   deleteChannel(id: string) {
     return ignoreNotFound(this.rest.delete(Routes.channel(id), { reason: this.reason }));
   }
-  async setChannelPositions(
-    positions: { id: string; position: number; parent_id?: string | null; lock_permissions?: boolean }[],
-  ) {
-    await this.rest.patch(Routes.guildChannels(this.g), this.w(positions));
+  async setChannelPositions(positions: ChannelPosition[]) {
+    if (!positions.length) return;
+    // Rebuild each entry so that no parent_id / lock_permissions can ever reach the bulk endpoint.
+    const body = positions.map(({ id, position }) => ({ id, position }));
+    await this.rest.patch(Routes.guildChannels(this.g), this.w(body));
   }
   listAutoModRules() {
     return this.rest.get(Routes.guildAutoModerationRules(this.g)) as Promise<RawAutoModRule[]>;
